@@ -78,7 +78,8 @@ input[type=text]:focus, textarea:focus { border-color: var(--blue); outline: non
 .rules summary { cursor: pointer; font-family: var(--hand); font-size: 32px; font-weight: 700; min-height: 44px; }
 .rules ol, .rules ul { padding-left: 20px; display: grid; gap: 6px; margin: 10px 0; }
 .rules h4 { margin: 14px 0 0; font-size: 17px; }
-.foot { margin-top: 22px; font-size: 13px; color: var(--muted); text-align: center; }
+.foot { margin-top: 22px; font-size: 13px; color: var(--muted); text-align: center; line-height: 1.8; }
+.foot a { color: var(--muted); }
 
 /* Salon */
 .invite { background: var(--card); border: 2px solid var(--line); border-radius: 18px; padding: 18px; display: grid; gap: 8px; justify-items: center; }
