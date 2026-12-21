@@ -19,6 +19,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link href="https://fonts.googleapis.com/css2?family=Caveat:wght@700&family=Nunito:wght@400;600;800&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="/style.css">
 <script type="application/ld+json">{"@context": "https://schema.org", "@type": "WebSite", "name": "Coup de Crayon", "url": "https://coupdecrayon.onrender.com/", "inLanguage": "fr"}</script>
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "VideoGame", "name": "Coup de Crayon", "url": "https://coupdecrayon.onrender.com/", "description": "Un joueur dessine sur son téléphone, les autres devinent le mot : un jeu de dessin en ligne entre amis, de 2 à 10 joueurs. Plus de 370 mots ou vos propres mots, gratuit et sans inscription.", "image": "https://coupdecrayon.onrender.com/og.png", "inLanguage": "fr", "genre": "Dessin, ambiance", "gamePlatform": "Web browser", "playMode": "MultiPlayer", "isAccessibleForFree": true, "numberOfPlayers": {"@type": "QuantitativeValue", "minValue": 2, "maxValue": 10}, "offers": {"@type": "Offer", "price": "0", "priceCurrency": "EUR", "availability": "https://schema.org/InStock", "url": "https://coup-de-crayon.onrender.com/"}}</script>
 </head>
 <body>
 <div class="wrap">
@@ -49,5 +50,14 @@
 </footer>
 </div>
 <script src="/analytics.js"></script>
+<script>
+// Pré-réveil de l'app en arrière-plan, différé après le chargement de la page :
+// le clic « Jouer maintenant » arrive sur un serveur déjà réveillé.
+window.addEventListener('load', function () {
+  setTimeout(function () {
+    try { fetch('https://coup-de-crayon.onrender.com/healthz', { mode: 'no-cors', cache: 'no-store' }).catch(function () {}); } catch (e) {}
+  }, 1200);
+});
+</script>
 </body>
 </html>
