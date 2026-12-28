@@ -68,7 +68,7 @@ const fishMeshes = new Map();
 let laserMesh, tracer, tracerT = 0, lastShotKey = '';
 const animated={fans:[],clouds:[],beacons:[],stringLights:[]}; let camShake=0, camVel=new THREE.Vector3(), particles=null, particleData=[];
 const bowlMeshes = [];
-let camYaw = 0, camPitch = 0.42;
+let camYaw = 0, camPitch = 0.42, camSnap = true;
 const MAT = {};
 function canvasTex(w,h,draw,rx=1,ry=1){const c=document.createElement('canvas');c.width=w;c.height=h;draw(c.getContext('2d'),w,h);const t=new THREE.CanvasTexture(c);t.wrapS=t.wrapT=THREE.RepeatWrapping;t.repeat.set(rx,ry);t.colorSpace=THREE.SRGBColorSpace;t.anisotropy=4;return t;}
 const rnd=(a,b)=>a+Math.random()*(b-a);
@@ -125,9 +125,9 @@ function roofTexture() {
 function buildEnvironment() {
   const m = mats();
   scene.background = new THREE.Color(0x8fc3e8);
-  scene.fog = new THREE.Fog(0xa9c9df, 95, 255);
-  const sky=new THREE.Mesh(new THREE.SphereGeometry(330,24,14),new THREE.ShaderMaterial({side:THREE.BackSide,depthWrite:false,uniforms:{top:{value:new THREE.Color(0x5fa8dc)},mid:{value:new THREE.Color(0xbfe0f2)},bot:{value:new THREE.Color(0xffe3b3)}},vertexShader:'varying vec3 vP;void main(){vP=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',fragmentShader:'varying vec3 vP;uniform vec3 top;uniform vec3 mid;uniform vec3 bot;void main(){float h=normalize(vP).y;vec3 c=h>.12?mix(mid,top,smoothstep(.12,.75,h)):mix(bot,mid,smoothstep(-.18,.12,h));gl_FragColor=vec4(c,1.);}'}));
-  scene.add(sky);
+  scene.fog = new THREE.Fog(0xa9c9df, 120, 320);
+  // Pas de dôme de ciel shader : en production mobile il recouvrait toute la
+  // scène (écran bleu, ni toit ni chats). Fond uni + fog suffisent.
   scene.add(new THREE.HemisphereLight(0xd8efff, 0x9a7c55, 1.18));
   const sun = new THREE.DirectionalLight(0xffe7bd, 2.55);
   sun.position.set(52, 78, 28); sun.castShadow = true;
@@ -347,13 +347,15 @@ function init3D() {
   if (glReady) { resize(); return; }
   glReady = true;
   renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
-  renderer.setPixelRatio(Math.min(devicePixelRatio || 1, innerWidth < 700 ? 1.6 : 2));
+  renderer.setPixelRatio(Math.min(devicePixelRatio || 1, innerWidth < 700 ? 1.35 : 2));
+  renderer.domElement.addEventListener('webglcontextlost', (e) => { e.preventDefault(); toast('Affichage 3D interrompu, recharge la page 🙏'); });
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.08;
   renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   $('#gl').appendChild(renderer.domElement);
   scene = new THREE.Scene();
   camera = new THREE.PerspectiveCamera(62, 1, 0.1, 400);
+  camera.position.set(0, 9, -16); camera.lookAt(0, 1.5, 0); camSnap = true;
   clock = new THREE.Clock();
   buildEnvironment(); initParticles();
   resize(); addEventListener('resize', resize);
@@ -481,6 +483,7 @@ function syncMeshes() {
       const made = makeCat();
       rec = { ...made, tx: W2X(c.x), tz: W2Z(c.y), dir: c.dir, action: null, ghost: false, mine: c.mine, phase: Math.random() * 9, speed: 0, gunFlashT: 0, jumpAnim: 0 };
       rec.group.position.set(rec.tx, 0, rec.tz);
+      if (c.mine) camSnap = true; // caméra posée derrière mon chat dès le spawn
       rec.hit.userData.catId = c.id;
       scene.add(rec.group); catMeshes.set(c.id, rec);
     }
@@ -590,6 +593,8 @@ function frame() {
   updateParticles(dt);
   // caméra troisième personne derrière mon chat
   const mine = [...catMeshes.values()].find((c) => c.mine);
+  if (!Number.isFinite(camYaw)) camYaw = 0;
+  if (!Number.isFinite(camPitch)) camPitch = 0.42;
   const focus = mine ? mine.group.position : new THREE.Vector3(0, 1.5, 0);
   const distCam = aiming ? 11 : 15.5;
   const fx = Math.sin(camYaw), fz = Math.cos(camYaw);
@@ -601,6 +606,7 @@ function frame() {
   );
   camTarget.x = THREE.MathUtils.clamp(camTarget.x, -58, 58);
   camTarget.z = THREE.MathUtils.clamp(camTarget.z, -73, 73);
+  if (camSnap && mine) { camera.position.copy(camTarget); camSnap = false; }
   const camK=1-Math.pow(aiming?0.000001:0.00008,dt);camera.position.lerp(camTarget,camK);
   if(camShake>0){camShake=Math.max(0,camShake-dt*1.8);camera.position.x+=(Math.random()-.5)*camShake*.55;camera.position.y+=(Math.random()-.5)*camShake*.4;}
   camera.position.y = Math.max(2.6, camera.position.y);

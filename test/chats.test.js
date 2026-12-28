@@ -217,7 +217,7 @@ test('CSS visée : scope 100 % transparent, aucun fond noir, toast hors boutons'
 
 test('qualité Rallye itération 1 : textures procédurales, ciel, particules, chats détaillés, perf', () => {
   const app = fs.readFileSync(path.join(__dirname, '..', 'public', 'chats-du-cafe', 'app.js'), 'utf8');
-  for (const marker of ['proceduralTextures','ACESFilmicToneMapping','ShaderMaterial','initParticles','CAFÉ DES CHATS','whisker','animated.fans','camShake','Math.min(devicePixelRatio']) {
+  for (const marker of ['proceduralTextures','ACESFilmicToneMapping','initParticles','CAFÉ DES CHATS','whisker','animated.fans','camShake','Math.min(devicePixelRatio']) {
     if (marker === 'whisker') assert.match(app, /LineBasicMaterial.*ffffff/s);
     else assert.ok(app.includes(marker), marker);
   }
@@ -247,4 +247,21 @@ test('joystick caméra-relative : droite = droite écran, haut = loin de la cam�
   }
   // sendInput utilise bien ce mapping (joystick + clavier).
   assert.match(app, /cameraRelativeInput\(ix, iy, camYaw\)/);
+});
+
+test('scène bleue mobile : aucun dôme shader plein écran, caméra posée au spawn', () => {
+  const app = fs.readFileSync(path.join(__dirname, '..', 'public', 'chats-du-cafe', 'app.js'), 'utf8');
+  // Le dôme SphereGeometry(330)+ShaderMaterial BackSide recouvrait la scène en prod mobile.
+  assert.doesNotMatch(app, /SphereGeometry\(330/);
+  assert.doesNotMatch(app, /ShaderMaterial/);
+  assert.match(app, /scene\.background = new THREE\.Color/);
+  // Fog reculé : ne voile ni le toit (92x122) ni les chats au spawn.
+  const fog = app.match(/new THREE\.Fog\(0x[0-9a-f]+, (\d+), (\d+)\)/);
+  assert.ok(fog && Number(fog[1]) >= 120 && Number(fog[2]) <= 400, 'fog borné avant le far caméra');
+  // Caméra initialisée + snap derrière mon chat dès sa création, gardes NaN.
+  assert.match(app, /camera\.position\.set\(0, 9, -16\)/);
+  assert.match(app, /if \(c\.mine\) camSnap = true/);
+  assert.match(app, /camSnap && mine/);
+  assert.match(app, /Number\.isFinite\(camYaw\)/);
+  assert.match(app, /webglcontextlost/);
 });
