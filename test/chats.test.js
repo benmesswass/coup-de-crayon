@@ -289,7 +289,7 @@ test('écran bleu persistant : pipeline pré-qualité restauré, aucun flou CSS,
   // Overlay debug ?debug=1 + cache-busting neuf.
   assert.match(app, /get\('debug'\) === '1'/);
   assert.match(html, /id="debug"/);
-  assert.match(html, /qualite4/);
+  assert.match(html, /qualite5/);
 });
 
 test('canvas 2D : ellipse 7 args obligatoires, audit arité des autres API', () => {
@@ -351,7 +351,7 @@ test('qualité itération 2 : chats articulés, snapshots, pigeons, props café'
 test('qualité itération 3 : visée épaule, cône généreux, pigeons au coup réel, adaptatif, ambiance, vibration', () => {
   const app = fs.readFileSync(path.join(__dirname, '..', 'public', 'chats-du-cafe', 'app.js'), 'utf8');
   const html = fs.readFileSync(path.join(__dirname, '..', 'public', 'chats-du-cafe', 'index.html'), 'utf8');
-  assert.match(html, /qualite4/);
+  assert.match(html, /qualite5/);
   // Caméra épaule responsive + axe parallèle (réticule dégagé de mon chat).
   assert.match(app, /hHalfFov/);
   assert.match(app, /const shoulder = aiming \? THREE\.MathUtils\.clamp\(distCam \* Math\.tan\(hHalfFov\) \* 0\.78, 1\.9, 4\.4\) : 0/);
@@ -410,7 +410,7 @@ test('qualité itération 4 : PMREM procédural fallback, LOD, slow-motion, repl
   const app = fs.readFileSync(path.join(__dirname, '..', 'public', 'chats-du-cafe', 'app.js'), 'utf8');
   const css = fs.readFileSync(path.join(__dirname, '..', 'public', 'chats-du-cafe', 'style.css'), 'utf8');
   const html = fs.readFileSync(path.join(__dirname, '..', 'public', 'chats-du-cafe', 'index.html'), 'utf8');
-  assert.match(html, /qualite4/);
+  assert.match(html, /qualite5/);
   // Environnement maison PMREM, fallback sans casser la scène, aucun HDR externe.
   assert.match(app, /function applyProceduralEnvironment\(\)/);
   assert.match(app, /EquirectangularReflectionMapping/);
@@ -451,4 +451,57 @@ test('qualité itération 4 : PMREM procédural fallback, LOD, slow-motion, repl
   assert.match(app, /\},2500\); \/\/ 4 étapes/);
   assert.match(html, /id="tutorial"/);
   assert.match(html, /id="btn-tutorial-skip"/);
+});
+
+test('qualité itération 5 : ville Rallye procédurale, météo, contact, pelage, audio spatial, caméra collision', () => {
+  const app = fs.readFileSync(path.join(__dirname, '..', 'public', 'chats-du-cafe', 'app.js'), 'utf8');
+  const css = fs.readFileSync(path.join(__dirname, '..', 'public', 'chats-du-cafe', 'style.css'), 'utf8');
+  const html = fs.readFileSync(path.join(__dirname, '..', 'public', 'chats-du-cafe', 'index.html'), 'utf8');
+  assert.match(html, /qualite5/);
+  // Ville riche : façades variées, balcons/néons/cheminées/antennes, rues/lueurs/trafic.
+  assert.match(app, /function seededRand\(seed\)/);
+  assert.match(app, /function buildingTexture\(base,variant=0\)/);
+  assert.match(app, /balcon dessiné \/ garde-corps \/ jardinière \/ clim/);
+  assert.match(app, /function buildCity\(m\)/);
+  assert.match(app, /count:38/); assert.match(app, /count:30/);
+  assert.match(app, /Balcons 3D \+ jardinières/);
+  assert.match(app, /neonSignTexture/); assert.match(app, /animated\.neonSigns/);
+  assert.match(app, /Cheminées, antennes, clim/);
+  assert.match(app, /Lampadaires chauds/); assert.match(app, /Trafic lointain simple/);
+  assert.match(app, /animated\.cars\.push/); assert.match(app, /function updateCity\(dt,t\)/);
+  // Météo : poussière dorée/feuilles au vent, réduite par qualité adaptative.
+  assert.match(app, /function initWindDust\(\)/); assert.match(app, /function updateWindDust\(dt,t\)/);
+  assert.match(app, /windDust\.geometry\.setDrawRange\(0, qualityLevel === 0 \? 300 : 150\)/);
+  assert.match(app, /animated\.cars\.forEach\(\(car\) => \{ car\.group\.visible = qualityLevel < 2; \}\)/);
+  // Ombre de contact radiale qui reste au sol et s'estompe en l'air.
+  assert.match(app, /createRadialGradient\(64,64,4,64,64,62\)/);
+  assert.match(app, /blobShadow:shadow/);
+  assert.match(app, /rec\.blobShadow\.position\.y=\.045-p\.y/);
+  assert.match(app, /rec\.blobShadow\.material\.opacity/);
+  // Pelage plus dense : rayures, selle, ventre, poitrine, joues, pattes/queue annelées.
+  assert.match(app, /for\(let i=0;i<2600;i\+\+\)/);
+  assert.match(app, /const saddle=/); assert.match(app, /const belly=/);
+  assert.match(app, /chestTuft/); assert.match(app, /const cheek=/);
+  assert.match(app, /legBand/); assert.match(app, /i % 2 \? m\.stripe : m\.cat/);
+  // Audio spatial pur : pan droite/gauche, atténuation et filtre selon distance.
+  const mixSrc = app.match(/function spatialMix\(dx,dz,yaw\)\{[\s\S]*?\n\}/)[0];
+  const spatialMix = eval(`(${mixSrc.replace(/THREE\.MathUtils\.clamp/g, '((v,a,b)=>Math.max(a,Math.min(b,v)))')})`);
+  assert.ok(spatialMix(-10, 0, 0).pan > 0.8); // droite écran quand yaw=0
+  assert.ok(spatialMix(10, 0, 0).pan < -0.8);
+  assert.ok(spatialMix(0, 10, 0).gain > spatialMix(0, 80, 0).gain);
+  assert.ok(spatialMix(0, 10, 0).cutoff > spatialMix(0, 80, 0).cutoff);
+  assert.match(app, /createStereoPanner/);
+  assert.match(app, /bang\(W2X\(state\.lastShot\.x\),W2Z\(state\.lastShot\.y\)\)/);
+  assert.match(app, /c\.action==='miaou'.*meow\(\{x:rec\.tx,z:rec\.tz\}\)/);
+  // Collision caméra douce : fonction pure segment/AABB.
+  const colSrc = app.match(/function cameraCollisionT\(focus,target,colliders\)\{[\s\S]*?\n\}/)[0];
+  const cameraCollisionT = eval(`(${colSrc})`);
+  const boxCol = [{ minX: -2, maxX: 2, minY: 0, maxY: 8, minZ: 4, maxZ: 8 }];
+  assert.ok(Math.abs(cameraCollisionT({x:0,y:2,z:0},{x:0,y:2,z:10},boxCol) - 0.4) < 1e-9);
+  assert.equal(cameraCollisionT({x:10,y:2,z:0},{x:10,y:2,z:10},boxCol), 1);
+  assert.match(app, /addCameraCollider\(-18,4\.5,-53/);
+  assert.match(app, /const collisionT=cameraCollisionT\(focus,camTarget,cameraColliders\)/);
+  // Aucun suspect réintroduit.
+  assert.doesNotMatch(app, /ACESFilmicToneMapping|bumpMap|ShaderMaterial|SphereGeometry\(330\)/);
+  assert.doesNotMatch(css, /backdrop-filter/);
 });
