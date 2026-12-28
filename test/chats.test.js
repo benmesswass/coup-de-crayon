@@ -289,7 +289,7 @@ test('écran bleu persistant : pipeline pré-qualité restauré, aucun flou CSS,
   // Overlay debug ?debug=1 + cache-busting neuf.
   assert.match(app, /get\('debug'\) === '1'/);
   assert.match(html, /id="debug"/);
-  assert.match(html, /qualite2/);
+  assert.match(html, /qualite3/);
 });
 
 test('canvas 2D : ellipse 7 args obligatoires, audit arité des autres API', () => {
@@ -346,4 +346,62 @@ test('qualité itération 2 : chats articulés, snapshots, pigeons, props café'
   assert.match(app, /MENU/);
   assert.match(app, /0xf3bd8f/);
   assert.doesNotMatch(app, /ACESFilmicToneMapping|bumpMap|ShaderMaterial/);
+});
+
+test('qualité itération 3 : visée épaule, cône généreux, pigeons au coup réel, adaptatif, ambiance, vibration', () => {
+  const app = fs.readFileSync(path.join(__dirname, '..', 'public', 'chats-du-cafe', 'app.js'), 'utf8');
+  const html = fs.readFileSync(path.join(__dirname, '..', 'public', 'chats-du-cafe', 'index.html'), 'utf8');
+  assert.match(html, /qualite3/);
+  // Caméra épaule responsive + axe parallèle (réticule dégagé de mon chat).
+  assert.match(app, /hHalfFov/);
+  assert.match(app, /const shoulder = aiming \? THREE\.MathUtils\.clamp\(distCam \* Math\.tan\(hHalfFov\) \* 0\.78, 1\.9, 4\.4\) : 0/);
+  assert.match(app, /camera\.lookAt\(camera\.position\.x \+ fx \* 24/);
+  // Mon chat semi-transparent et plus bas en visée, matériaux clonés par chat.
+  assert.match(app, /fadeMats/);
+  assert.match(app, /const fadeTarget = aiming \? 0\.34 : 1/);
+  assert.match(app, /rec\.mine && aiming \? 0\.38 : 0/);
+  // Aide visée : cône écran généreux, plus proche du réticule, anneau jaune.
+  assert.match(app, /const cone = aiming \? 0\.36 : 0\.24/);
+  assert.match(app, /screenDist > cone/);
+  assert.match(app, /targetRing\.visible = !!best/);
+  assert.doesNotMatch(app, /intersectObjects\(hits/);
+  // Pigeons/bang seulement au coup réel diffusé serveur, rien d'optimiste dans shoot().
+  const shootFn = app.match(/async function shoot\(\) \{[\s\S]*?\n\}/)[0];
+  assert.doesNotMatch(shootFn, /scatterPigeons|bang\(\)/);
+  assert.match(app, /scatterPigeons\(a\.x, a\.z\)/);
+  assert.match(app, /state\.lastShot\.shooterId === myId/);
+  // Qualité adaptative FPS avec hystérésis (fonction pure testée).
+  const src = app.match(/function nextQualityLevel\(level, fps, goodWindows\) \{[\s\S]*?\n\}/)[0];
+  const nextQualityLevel = eval(`(${src})`);
+  assert.deepEqual(nextQualityLevel(0, 30, 0), { level: 1, goodWindows: 0 });
+  assert.deepEqual(nextQualityLevel(1, 20, 0), { level: 2, goodWindows: 0 });
+  assert.deepEqual(nextQualityLevel(2, 20, 0), { level: 2, goodWindows: 0 });
+  assert.deepEqual(nextQualityLevel(2, 60, 0), { level: 2, goodWindows: 1 });
+  assert.deepEqual(nextQualityLevel(2, 60, 1), { level: 1, goodWindows: 0 });
+  assert.deepEqual(nextQualityLevel(1, 50, 1), { level: 1, goodWindows: 0 });
+  assert.match(app, /sunLight\.castShadow = qualityLevel < 2/);
+  // Ambiance ronron/vent synthétisée bas volume, démarrée sur geste.
+  assert.match(app, /function startAmbience\(\)/);
+  assert.match(app, /purr\.frequency\.value = 54/);
+  assert.match(app, /windFilter\.frequency\.value = 430/);
+  assert.match(app, /ensureAudio\(true\)/);
+  // Vibrations tir réel + élimination, protégées si non supportées.
+  assert.match(app, /navigator\.vibrate\?\.\(pattern\)/);
+  assert.match(app, /vibrate\(35\)/);
+  assert.match(app, /vibrate\(\[70, 45, 110\]\)/);
+});
+
+test('tir serveur : cible choisie validée, lastShot porte shooter/target/outcome', () => {
+  const { svc, room } = soloGame();
+  const thief = [...room.players.values()].find((p) => p.role === 'thief');
+  const guardian = [...room.players.values()].find((p) => p.role === 'guardian');
+  const gCat = room.cats.find((c) => c.id === guardian.catId);
+  const tCat = room.cats.find((c) => c.id === thief.catId);
+  gCat.x = tCat.x + 200; gCat.y = tCat.y;
+  svc.shoot(room.code, guardian.id, tCat.id);
+  assert.equal(room.lastShot.shooterId, guardian.id);
+  assert.equal(room.lastShot.targetId, tCat.id);
+  assert.equal(room.lastShot.outcome, 'agent-eliminated');
+  const view = svc.viewFor(room, guardian.id);
+  assert.equal(view.lastShot.targetId, tCat.id);
 });

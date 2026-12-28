@@ -7,7 +7,7 @@
 <meta name="description" content="25 chats identiques sur un toit, des agents secrets cachés parmi eux. Vise au revolver, zoom lunette, mais une fausse cible te révèle. Multijoueur gratuit entre amis.">
 <meta name="theme-color" content="#1b2a4a">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='18' r='11' fill='%23f59e42'/%3E%3Cpath d='M7 12 L5 4 L13 8 Z M25 12 L27 4 L19 8 Z' fill='%23f59e42'/%3E%3C/svg%3E">
-<link rel="stylesheet" href="/chats-du-cafe/style.css?v=20261228-qualite2">
+<link rel="stylesheet" href="/chats-du-cafe/style.css?v=20261228-qualite3">
 <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js"}}</script>
 </head>
 <body>
@@ -66,7 +66,7 @@
   <div id="banner" class="banner hidden"></div>
   <div id="crosshair" aria-hidden="true"><span></span></div>
   <div id="scope" class="hidden" aria-hidden="true"></div>
-  <div id="target-label" class="hidden">Chat suspect ?</div>
+  <div id="target-label" class="hidden">🎯 Chat suspect surligné</div>
   <div id="steal-bar" class="steal hidden"><span id="steal-fill"></span></div>
   <div class="inventory" aria-label="Inventaire">
     <div class="slot active"><span class="slot-icon">🔫</span><small id="inv-ammo">3 balles</small></div>
@@ -85,7 +85,7 @@
       <button data-action="dormir" class="btn round">💤<small>Dormir</small></button>
     </div>
   </div>
-  <p class="hint controls-hint">Glisse à droite pour la caméra · vise un chat au centre puis Tire · ZQSD + souris, E manger, Espace sauter, clic droit zoom</p>
+  <p class="hint controls-hint">Glisse à droite pour la caméra · approche le réticule, le chat suspect se surligne en jaune, puis Tire · ZQSD + souris, E manger, Espace sauter, clic droit zoom</p>
 </main>
 
 <main id="screen-end" class="screen hidden">
@@ -107,6 +107,6 @@
 <div id="toast" class="toast hidden"></div>
 <script src="/socket.io/socket.io.js"></script>
 <script src="/qrcode.js"></script>
-<script type="module" src="/chats-du-cafe/app.js?v=20261228-qualite2"></script>
+<script type="module" src="/chats-du-cafe/app.js?v=20261228-qualite3"></script>
 </body>
 </html>

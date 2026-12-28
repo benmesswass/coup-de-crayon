@@ -50,7 +50,7 @@ $('#btn-join').addEventListener('click', async () => {
 $('#btn-leave').addEventListener('click', async () => { await emit('room:leave'); state = null; myId = null; show('home'); history.replaceState(null, '', '/chats-du-cafe/'); });
 $('#btn-copy').addEventListener('click', async () => { try { await navigator.clipboard.writeText(inviteUrl(state.code)); toast('Lien copié !'); } catch { toast(inviteUrl(state.code)); } });
 $('#bots-toggle').addEventListener('change', (e) => emit('lobby:bots', { bots: e.target.checked }));
-$('#btn-start').addEventListener('click', async () => { const r = await emit('game:start'); if (!r.ok) toast(r.error.message); });
+$('#btn-start').addEventListener('click', async () => { ensureAudio(true); const r = await emit('game:start'); if (!r.ok) toast(r.error.message); });
 $('#btn-again').addEventListener('click', async () => { const r = await emit('game:reset'); if (!r.ok) toast(r.error.message); });
 
 function renderLobby() {
@@ -75,7 +75,9 @@ const W2X = (x) => (x - 450) / 10, W2Z = (y) => (y - 600) / 10;
 let renderer, scene, camera, clock, glReady = false;
 const catMeshes = new Map(); // id -> {group, legs, tail, head, gun, nameSprite, tx,tz,dir,action,ghost}
 const fishMeshes = new Map();
-let laserMesh, tracer, tracerT = 0, lastShotKey = '';
+let laserMesh, tracer, tracerT = 0, lastShotKey = '', targetRing = null, sunLight = null;
+let qualityLevel = 0, fpsEma = 60, qualityTimer = 0, qualityCooldown = 0, goodFpsWindows = 0, lastFrameMs = 0;
+let prevGhost = null;
 const animated={fans:[],clouds:[],beacons:[],stringLights:[]}; let camShake=0, camVel=new THREE.Vector3(), particles=null, particleData=[];
 const bowlMeshes = [];
 let camYaw = 0, camPitch = 0.42, camSnap = true;
@@ -143,7 +145,7 @@ function buildEnvironment() {
   sun.position.set(-58, 36, 30); sun.castShadow = true;
   sun.shadow.mapSize.set(1024, 1024);
   sun.shadow.camera.left = -70; sun.shadow.camera.right = 70; sun.shadow.camera.top = 80; sun.shadow.camera.bottom = -80;
-  scene.add(sun);
+  scene.add(sun); sunLight = sun;
   // toit
   const roof = new THREE.Mesh(new THREE.BoxGeometry(92, 2, 122), new THREE.MeshStandardMaterial({ map: roofTexture(), roughness: 0.95 }));
   roof.position.y = -1; roof.receiveShadow = true; scene.add(roof);
@@ -298,8 +300,9 @@ function buildPigeons(m){
   pigeons.push({...made,home:new THREE.Vector3(...pos),state:'perch',phase:Math.random()*9,flyT:0,delay:0,angle:Math.random()*6.28,radius:24+Math.random()*22,height:24+Math.random()*13,from:new THREE.Vector3()});});
 }
 function scatterPigeons(x,z){
+ // Appelé uniquement sur un coup réel validé/diffusé par le serveur (lastShot).
  for(const p of pigeons){const d=Math.hypot(p.group.position.x-x,p.group.position.z-z);
-  if(p.state==='perch'&&d<58){p.state='takeoff';p.delay=Math.random()*.45;p.flyT=0;p.from.copy(p.group.position);}}
+  if(p.state==='perch'){p.state='takeoff';p.delay=.03+Math.min(.65,d*.006)+Math.random()*.22;p.flyT=0;p.from.copy(p.group.position);}}
 }
 function updatePigeons(dt,t){
  for(const p of pigeons){
@@ -389,8 +392,20 @@ function makeCat() {
   const hit = new THREE.Mesh(new THREE.SphereGeometry(1.9, 6, 6), new THREE.MeshBasicMaterial({ visible: false }));
   hit.position.y = 1.3; hit.name = 'hit'; g.add(hit);
   const shadow = new THREE.Mesh(new THREE.CircleGeometry(1.55, 18), new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.22 }));
-  shadow.rotation.x = -Math.PI / 2; shadow.position.y = 0.04; g.add(shadow);
-  const eyes=[];head.traverse(o=>{if(o.name==='eye')eyes.push(o);}); return { group: g, head, legs, tailSegs, gun, hit, body, eyes, chest, ears, mouth };
+  shadow.rotation.x = -Math.PI / 2; shadow.position.y = 0.04; shadow.name = 'blobShadow'; g.add(shadow);
+  const eyes=[];head.traverse(o=>{if(o.name==='eye')eyes.push(o);});
+  // Matériaux clonés par chat : le mien peut devenir semi-transparent en visée
+  // sans rendre les 24 autres transparents (matériaux partagés sinon).
+  const fadeMats=[]; const cloned=new Map();
+  g.traverse((o)=>{
+    if((!o.isMesh&&!o.isLine)||!o.material||o.name==='hit'||o.name==='blobShadow')return;
+    let inGun=false; for(let a=o;a;a=a.parent) if(a===gun) inGun=true;
+    const key=o.material.uuid+(inGun?':gun':'');
+    if(!cloned.has(key)){const mat=o.material.clone();cloned.set(key,mat);
+      fadeMats.push({mat,gun:inGun,baseOpacity:mat.opacity??1,baseTransparent:!!mat.transparent,baseDepthWrite:mat.depthWrite!==false});}
+    o.material=cloned.get(key);
+  });
+  return { group: g, head, legs, tailSegs, gun, hit, body, eyes, chest, ears, mouth, fadeMats, bodyOwnMat: body.material };
 }
 function nameSprite(text) {
   const c = document.createElement('canvas'); c.width = 256; c.height = 64;
@@ -446,6 +461,10 @@ function init3D() {
     camera.position.set(0, 9, -16); camera.lookAt(0, 1.5, 0); camSnap = true;
     clock = new THREE.Clock();
     buildEnvironment();
+    targetRing = new THREE.Mesh(new THREE.TorusGeometry(2.25, 0.1, 8, 36),
+      new THREE.MeshBasicMaterial({ color: 0xffdf4d, transparent: true, opacity: 0.96, depthTest: false }));
+    targetRing.rotation.x = Math.PI / 2; targetRing.position.y = 0.18;
+    targetRing.renderOrder = 999; targetRing.visible = false; scene.add(targetRing);
     try { initParticles(); } catch (e) { reportError('particles', e); particles = null; }
     resize(); addEventListener('resize', resize);
     bindCameraDrag(renderer.domElement);
@@ -459,6 +478,23 @@ function init3D() {
     renderer = scene = camera = null;
     toast('La 3D n’a pas démarré, recharge la page 🙏');
   }
+}
+function nextQualityLevel(level, fps, goodWindows) {
+  if (fps < 42 && level < 2) return { level: level + 1, goodWindows: 0 };
+  if (fps > 57 && level > 0) {
+    const good = goodWindows + 1;
+    return good >= 2 ? { level: level - 1, goodWindows: 0 } : { level, goodWindows: good };
+  }
+  return { level, goodWindows: 0 };
+}
+function applyQuality() {
+  if (!renderer) return;
+  const cap = innerWidth < 700 ? 1.5 : 2;
+  const ratios = [Math.min(devicePixelRatio || 1, cap), 1.15, 0.85];
+  renderer.setPixelRatio(ratios[qualityLevel]);
+  if (sunLight) sunLight.castShadow = qualityLevel < 2;
+  if (particles) particles.visible = qualityLevel < 2;
+  resize();
 }
 function resize() {
   if (!renderer) return;
@@ -532,12 +568,14 @@ function bindCameraDrag(el) {
 }
 let aimToggle = false;
 function setAim(on) {
+  if (on) ensureAudio(true);
   aiming = on;
   $('#scope').classList.toggle('hidden', !on);
   $('#btn-aim').classList.toggle('on', on);
 }
 $('#btn-aim').addEventListener('click', () => { aimToggle = !aimToggle; setAim(aimToggle); });
 async function doClientAction(action) {
+  ensureAudio(true);
   if (action === 'sauter') { const mine = [...catMeshes.values()].find((c) => c.mine); if (mine) {mine.jumpAnim = 0.8;burst(mine.group.position.x,.25,mine.group.position.z,0xd8c9a8,12,2.4,1.8,.55);} tone(300,.18,'sine',.05,260); }
   if(action==='miaou')meow(); if(action==='manger')tone(180,.22,'triangle',.06,80);
   const res = await emit('action', { action });
@@ -546,10 +584,45 @@ async function doClientAction(action) {
 document.querySelectorAll('[data-action]').forEach((b) => b.addEventListener('click', () => doClientAction(b.dataset.action)));
 $('#btn-shoot').addEventListener('click', shoot);
 
-let audioCtx = null;
+let audioCtx = null, ambienceStarted = false;
+function vibrate(pattern) { try { navigator.vibrate?.(pattern); } catch { /* non supporté */ } }
+function ensureAudio(fromGesture = false) {
+  try {
+    if (!audioCtx && !fromGesture) return null;
+    audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
+    if (audioCtx.state === 'suspended') audioCtx.resume();
+    if (fromGesture) startAmbience();
+    return audioCtx;
+  } catch { return null; }
+}
+function startAmbience() {
+  if (!audioCtx || ambienceStarted) return;
+  try {
+    ambienceStarted = true;
+    const ctx = audioCtx, master = ctx.createGain(); master.gain.value = 0.5; master.connect(ctx.destination);
+    // Vent de toit : bruit filtré lent, très bas.
+    const len = ctx.sampleRate * 3, buf = ctx.createBuffer(1, len, ctx.sampleRate), d = buf.getChannelData(0);
+    let last = 0; for (let i = 0; i < len; i++) { last = last * 0.985 + (Math.random() * 2 - 1) * 0.06; d[i] = last; }
+    const wind = ctx.createBufferSource(); wind.buffer = buf; wind.loop = true;
+    const windFilter = ctx.createBiquadFilter(); windFilter.type = 'bandpass'; windFilter.frequency.value = 430; windFilter.Q.value = 0.55;
+    const windGain = ctx.createGain(); windGain.gain.value = 0.035;
+    const windLfo = ctx.createOscillator(); windLfo.frequency.value = 0.07;
+    const windLfoGain = ctx.createGain(); windLfoGain.gain.value = 0.016;
+    windLfo.connect(windLfoGain).connect(windGain.gain);
+    wind.connect(windFilter).connect(windGain).connect(master); wind.start(); windLfo.start();
+    // Ronronnement : fondamentale grave pulsée ~24 Hz, volume bas.
+    const purr = ctx.createOscillator(); purr.type = 'triangle'; purr.frequency.value = 54;
+    const purrFilter = ctx.createBiquadFilter(); purrFilter.type = 'lowpass'; purrFilter.frequency.value = 190;
+    const purrGain = ctx.createGain(); purrGain.gain.value = 0.012;
+    const purrLfo = ctx.createOscillator(); purrLfo.frequency.value = 24;
+    const purrLfoGain = ctx.createGain(); purrLfoGain.gain.value = 0.009;
+    purrLfo.connect(purrLfoGain).connect(purrGain.gain);
+    purr.connect(purrFilter).connect(purrGain).connect(master); purr.start(); purrLfo.start();
+  } catch { ambienceStarted = false; }
+}
 function bang() {
   try {
-    audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
+    if (!ensureAudio()) return;
     const t = audioCtx.currentTime, buf = audioCtx.createBuffer(1, 5000, 44100), d = buf.getChannelData(0);
     for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / d.length, 2.4);
     const src = audioCtx.createBufferSource(); src.buffer = buf;
@@ -558,14 +631,14 @@ function bang() {
     src.connect(f).connect(g).connect(audioCtx.destination); src.start(t);
   } catch { /* audio optionnel */ }
 }
-function tone(freq,dur=.16,type='sine',gain=.12,slide=0){try{audioCtx=audioCtx||new(window.AudioContext||window.webkitAudioContext)();const t=audioCtx.currentTime,o=audioCtx.createOscillator(),g=audioCtx.createGain();o.type=type;o.frequency.setValueAtTime(freq,t);if(slide)o.frequency.exponentialRampToValueAtTime(Math.max(40,freq+slide),t+dur);g.gain.setValueAtTime(gain,t);g.gain.exponentialRampToValueAtTime(.001,t+dur);o.connect(g).connect(audioCtx.destination);o.start(t);o.stop(t+dur+.02);}catch{}}
+function tone(freq,dur=.16,type='sine',gain=.12,slide=0){try{if(!ensureAudio())return;const t=audioCtx.currentTime,o=audioCtx.createOscillator(),g=audioCtx.createGain();o.type=type;o.frequency.setValueAtTime(freq,t);if(slide)o.frequency.exponentialRampToValueAtTime(Math.max(40,freq+slide),t+dur);g.gain.setValueAtTime(gain,t);g.gain.exponentialRampToValueAtTime(.001,t+dur);o.connect(g).connect(audioCtx.destination);o.start(t);o.stop(t+dur+.02);}catch{}}
 function meow(){tone(620,.28,'sawtooth',.045,-260);setTimeout(()=>tone(520,.18,'sine',.07,-180),35);}
 async function shoot() {
   if (!state || state.phase !== 'playing') return;
-  if (!targetCatId) { toast('🎯 Vise un chat au centre de l’écran, puis Tire !'); setAim(true); aimToggle = true; return; }
-  bang();
-  const mine = [...catMeshes.values()].find((c) => c.mine);
-  if (mine) { scatterPigeons(mine.group.position.x, mine.group.position.z); mine.gun.visible = true; mine.gunFlashT = 0.12; const fl = mine.gun.getObjectByName('flash'); if (fl) fl.visible = true; }
+  ensureAudio(true);
+  if (!targetCatId) { toast('🎯 Approche le réticule d’un chat : il se surligne en jaune, puis Tire !'); setAim(true); aimToggle = true; return; }
+  // Aucun effet optimiste : bang, traceur, vibration et envol des pigeons
+  // partent seulement sur lastShot diffusé après validation serveur de la cible.
   const res = await emit('shoot', { catId: targetCatId });
   if (!res.ok) toast(res.error.message);
 }
@@ -579,7 +652,7 @@ function syncMeshes() {
     let rec = catMeshes.get(c.id);
     if (!rec) {
       const made = makeCat();
-      rec = { ...made, tx: W2X(c.x), tz: W2Z(c.y), dir: c.dir, action: null, ghost: false, mine: c.mine, phase: Math.random() * 9, speed: 0, gunFlashT: 0, jumpAnim: 0, snaps: [], anim: { sit: 0, sleep: 0, groom: 0, eat: 0, meow: 0, flee: 0 }, prevX: W2X(c.x), prevZ: W2Z(c.y) };
+      rec = { ...made, tx: W2X(c.x), tz: W2Z(c.y), dir: c.dir, action: null, ghost: false, mine: c.mine, phase: Math.random() * 9, speed: 0, gunFlashT: 0, jumpAnim: 0, aimFade: 1, snaps: [], anim: { sit: 0, sleep: 0, groom: 0, eat: 0, meow: 0, flee: 0 }, prevX: W2X(c.x), prevZ: W2Z(c.y) };
       rec.group.position.set(rec.tx, 0, rec.tz);
       if (c.mine) camSnap = true; // caméra posée derrière mon chat dès le spawn
       rec.hit.userData.catId = c.id;
@@ -594,7 +667,7 @@ function syncMeshes() {
     rec.ghost = c.ghost; rec.mine = c.mine; rec.jumpT = c.jumpT; rec.fleeing = c.fleeing;
     if ((c.jumpT || 0) > (rec.jumpAnim || 0) + 0.05) rec.jumpAnim = c.jumpT;
     rec.group.traverse((o) => { if (o.isMesh && o.material && o.name !== 'hit') { o.material = o.material; } });
-    rec.body.material = c.ghost ? ghostMat() : mats().cat;
+    rec.body.material = c.ghost ? ghostMat() : (rec.mine ? rec.bodyOwnMat : mats().cat);
     if (c.revealed && !rec.nameSprite) { rec.nameSprite = nameSprite(c.revealed); rec.group.add(rec.nameSprite); }
     if (!c.revealed && rec.nameSprite) { rec.group.remove(rec.nameSprite); rec.nameSprite = null; }
   }
@@ -617,6 +690,11 @@ function syncMeshes() {
     const key = `${state.lastShot.t}-${state.lastShot.shooter}-${state.lastShot.tx}`;
     if (key !== lastShotKey) {
       lastShotKey = key; bang(); tracerT = 0.14; camShake=Math.max(camShake,.34);
+      if (state.lastShot.shooterId === myId) {
+        vibrate(35);
+        const mineRec = [...catMeshes.values()].find((c) => c.mine);
+        if (mineRec) { mineRec.gun.visible = true; mineRec.gunFlashT = 0.12; const fl = mineRec.gun.getObjectByName('flash'); if (fl) fl.visible = true; }
+      }
       const a = new THREE.Vector3(W2X(state.lastShot.x), 1.6, W2Z(state.lastShot.y));
       const b = new THREE.Vector3(W2X(state.lastShot.tx), 1.4, W2Z(state.lastShot.ty));
       tracer.geometry.setFromPoints([a, b]); tracer.visible = true; burst(a.x,a.y,a.z,0xffd34d,16,2.8,2,.42); burst(b.x,b.y,b.z,0xff9d5c,24,4.6,3.4,.75); scatterPigeons(a.x, a.z);
@@ -632,14 +710,40 @@ function ghostMat() {
 const raycaster = new THREE.Raycaster();
 function updateTarget() {
   targetCatId = null;
-  if (!state || state.phase !== 'playing') return;
-  raycaster.setFromCamera(new THREE.Vector2(0, 0), camera);
-  const hits = [];
-  for (const [id, rec] of catMeshes) if (!rec.mine && !rec.ghost) { rec.hit.userData.catId = id; hits.push(rec.hit); }
-  const found = raycaster.intersectObjects(hits, false)[0];
-  if (found && found.distance < 58) targetCatId = found.object.userData.catId;
+  if (!state || state.phase !== 'playing' || !camera) { if (targetRing) targetRing.visible = false; return; }
+  camera.updateMatrixWorld();
+  const mine = [...catMeshes.values()].find((c) => c.mine);
+  const forward = new THREE.Vector3(); camera.getWorldDirection(forward);
+  // Aide visée généreuse : chat le plus proche du réticule dans un large cône
+  // écran, pas besoin d'un alignement pixel-parfait au centre.
+  const cone = aiming ? 0.36 : 0.24;
+  let best = null, bestScore = Infinity;
+  for (const [id, rec] of catMeshes) {
+    if (rec.mine || rec.ghost) continue;
+    const center = rec.group.position.clone(); center.y += 1.35;
+    const toCat = center.clone().sub(camera.position);
+    const worldDist = mine ? Math.hypot(rec.group.position.x - mine.group.position.x, rec.group.position.z - mine.group.position.z) : toCat.length();
+    if (worldDist > 62 || toCat.clone().normalize().dot(forward) < 0.3) continue;
+    const ndc = center.project(camera);
+    if (ndc.z < -1 || ndc.z > 1) continue;
+    const dx = ndc.x * innerWidth / 2, dy = ndc.y * innerHeight / 2;
+    const screenDist = Math.hypot(dx, dy) / Math.min(innerWidth, innerHeight);
+    if (screenDist > cone) continue;
+    const score = screenDist + worldDist * 0.0012;
+    if (score < bestScore) { bestScore = score; best = { id, rec }; }
+  }
+  if (best) targetCatId = best.id;
+  if (targetRing) {
+    targetRing.visible = !!best;
+    if (best) {
+      targetRing.position.set(best.rec.group.position.x, 0.18, best.rec.group.position.z);
+      const pulse = 1 + Math.sin(performance.now() / 130) * 0.09;
+      targetRing.scale.set(pulse, pulse, 1);
+    }
+  }
   $('#crosshair').classList.toggle('locked', !!targetCatId);
   $('#target-label').classList.toggle('hidden', !targetCatId);
+  if (targetCatId) $('#target-label').textContent = '🎯 Chat suspect surligné';
 }
 
 let frameErrors = 0, debugTick = 0;
@@ -655,10 +759,23 @@ function updateDebug() {
   const d = $('#debug'); if (!d || !renderer) return;
   let objs = 0; scene?.traverse(() => objs++);
   const c = camera?.position;
-  d.textContent = `🐱 debug · objets ${objs} · chats ${catMeshes.size} · canvas ${renderer.domElement.width}×${renderer.domElement.height} · cam ${c ? `${c.x.toFixed(1)},${c.y.toFixed(1)},${c.z.toFixed(1)}` : '-'} yaw ${camYaw.toFixed(2)} pitch ${camPitch.toFixed(2)} fov ${camera?.fov.toFixed(0)} · err ${frameErrors}${lastError ? ' · ' + lastError : ''}`;
+  d.textContent = `🐱 debug · objets ${objs} · chats ${catMeshes.size} · canvas ${renderer.domElement.width}×${renderer.domElement.height} · cam ${c ? `${c.x.toFixed(1)},${c.y.toFixed(1)},${c.z.toFixed(1)}` : '-'} yaw ${camYaw.toFixed(2)} pitch ${camPitch.toFixed(2)} fov ${camera?.fov.toFixed(0)} · fps ${fpsEma.toFixed(0)} qualité ${qualityLevel} cible ${targetCatId || '-'} · err ${frameErrors}${lastError ? ' · ' + lastError : ''}`;
 }
 function frameInner() {
   const dt = Math.min(clock.getDelta(), 0.05), t = clock.elapsedTime;
+  const nowFrameMs = performance.now();
+  if (lastFrameMs) {
+    const realDt = Math.max(1, nowFrameMs - lastFrameMs);
+    fpsEma = fpsEma * 0.92 + (1000 / realDt) * 0.08;
+    qualityTimer += realDt / 1000; qualityCooldown = Math.max(0, qualityCooldown - realDt / 1000);
+    if (qualityTimer >= 2.5 && qualityCooldown <= 0) {
+      qualityTimer = 0;
+      const next = nextQualityLevel(qualityLevel, fpsEma, goodFpsWindows);
+      goodFpsWindows = next.goodWindows;
+      if (next.level !== qualityLevel) { qualityLevel = next.level; qualityCooldown = 5; applyQuality(); }
+    }
+  }
+  lastFrameMs = nowFrameMs;
   // chats : interpolation réseau (snapshots) + animation articulée fondue
   const nowMs = performance.now();
   for (const rec of catMeshes.values()) {
@@ -738,7 +855,18 @@ function frameInner() {
     rec.group.rotation.x = pitch;
     rec.group.scale.y = 1 - A.sleep * 0.3;
     rec.group.scale.x = 1 + A.flee * 0.09;
-    p.y = bob - A.sit * 0.34 - A.sleep * 0.18;
+    p.y = bob - A.sit * 0.34 - A.sleep * 0.18 - (rec.mine && aiming ? 0.38 : 0);
+    if (rec.mine && rec.fadeMats) {
+      const fadeTarget = aiming ? 0.34 : 1;
+      rec.aimFade = THREE.MathUtils.lerp(rec.aimFade ?? 1, fadeTarget, 1 - Math.pow(0.000001, dt));
+      for (const f of rec.fadeMats) {
+        const opacity = f.baseOpacity * (f.gun ? Math.max(0.78, rec.aimFade) : rec.aimFade);
+        const transparent = rec.aimFade < 0.99 || f.baseTransparent;
+        if (f.mat.transparent !== transparent) { f.mat.transparent = transparent; f.mat.needsUpdate = true; }
+        f.mat.opacity = opacity;
+        f.mat.depthWrite = rec.aimFade > 0.9 ? f.baseDepthWrite : false;
+      }
+    }
     // Tête : manger/toilette baissée, miaou levée, sommeil posée, regard vivant.
     const headPitch = -0.62 * A.eat + Math.sin(t * 8 + rec.phase) * 0.16 * A.eat
       - 0.38 * A.groom + Math.sin(t * 9 + rec.phase) * 0.13 * A.groom
@@ -785,9 +913,12 @@ function frameInner() {
   if (!Number.isFinite(camYaw)) camYaw = 0;
   if (!Number.isFinite(camPitch)) camPitch = 0.42;
   const focus = mine ? mine.group.position : new THREE.Vector3(0, 1.5, 0);
-  const distCam = aiming ? 11 : 15.5;
+  const distCam = aiming ? 9.2 : 15.5;
   const fx = Math.sin(camYaw), fz = Math.cos(camYaw);
-  const shoulder = aiming ? 2.4 : 0;
+  // Épaule décalée selon le champ horizontal : mon chat sort du centre même
+  // en portrait mobile, sans disparaître complètement en paysage/desktop.
+  const hHalfFov = Math.atan(Math.tan(THREE.MathUtils.degToRad(42 / 2)) * camera.aspect);
+  const shoulder = aiming ? THREE.MathUtils.clamp(distCam * Math.tan(hHalfFov) * 0.78, 1.9, 4.4) : 0;
   const camTarget = new THREE.Vector3(
     focus.x - fx * Math.cos(camPitch) * distCam + fz * shoulder,
     Math.max(3, focus.y + 2.2 + Math.sin(camPitch) * distCam),
@@ -799,7 +930,13 @@ function frameInner() {
   const camK=1-Math.pow(aiming?0.000001:0.00008,dt);camera.position.lerp(camTarget,camK);
   if(camShake>0){camShake=Math.max(0,camShake-dt*1.8);camera.position.x+=(Math.random()-.5)*camShake*.55;camera.position.y+=(Math.random()-.5)*camShake*.4;}
   camera.position.y = Math.max(2.6, camera.position.y);
-  camera.lookAt(focus.x + fx * 9, focus.y + 1.7 - camPitch * 3.2, focus.z + fz * 9);
+  if (aiming) {
+    // Axe de visée parallèle à l'avant, décalé à l'épaule : le réticule ne
+    // repasse pas sur mon propre chat (ancien lookAt vers le chat = centre masqué).
+    camera.lookAt(camera.position.x + fx * 24, focus.y + 2.05 - camPitch * 3.4, camera.position.z + fz * 24);
+  } else {
+    camera.lookAt(focus.x + fx * 9, focus.y + 1.7 - camPitch * 3.2, focus.z + fz * 9);
+  }
   const targetFov = aiming ? 42 : 62 + Math.min(7,(mine?.speed||0)*.45);
   if (Math.abs(camera.fov - targetFov) > 0.2) { camera.fov = THREE.MathUtils.lerp(camera.fov, targetFov, dt * 9); camera.updateProjectionMatrix(); }
   updateTarget();
@@ -857,6 +994,9 @@ function renderCurrent() {
   else if (state.phase === 'ended') { show('end'); renderEnd(); }
 }
 socket.on('state', (s) => {
+  const ghostNow = !!s.me?.ghost;
+  if (prevGhost === false && ghostNow) vibrate([70, 45, 110]);
+  if (s.phase === 'playing') prevGhost = ghostNow;
   state = s;
   if (s.phase !== lastPhase) {
     lastPhase = s.phase;

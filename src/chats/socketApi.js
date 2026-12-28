@@ -105,6 +105,7 @@ function registerChatsApi({ io, service, logger }) {
     on('shoot', (p) => {
       const room = service.shoot(...session(), String(p.catId || ''));
       broadcast(room);
+      return { shot: room.lastShot };
     });
     on('accuse', (p) => {
       const room = service.accuse(...session(), String(p.catId || ''));

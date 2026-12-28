@@ -286,19 +286,22 @@ function createChatsService({ rng = Math.random, now = () => Date.now(), config 
       }
     }
     const targetPlayer = target.playerId ? room.players.get(target.playerId) : null;
-    room.lastShot = { x: myCat.x, y: myCat.y, tx: target.x, ty: target.y, t: room.elapsed, shooter: p.name };
+    room.lastShot = { x: myCat.x, y: myCat.y, tx: target.x, ty: target.y, t: room.elapsed, shooter: p.name, shooterId: p.id, targetId: target.id, outcome: null };
     if (targetPlayer && targetPlayer.role === 'thief' && !targetPlayer.caught && p.role === 'guardian') {
       targetPlayer.caught = true; targetPlayer.ghost = true; target.ghost = true; target.revealed = targetPlayer.name;
+      room.lastShot.outcome = 'agent-eliminated';
       room.banner = `Agent secret éliminé ! C'était ${targetPlayer.name} !`; room.bannerT = 4;
       addMoment(room, 'shoot-ok', `${p.name} a éliminé l'agent ${targetPlayer.name}`, target.x, target.y);
     } else if (targetPlayer && targetPlayer.role === 'guardian' && p.role === 'thief') {
       targetPlayer.ghost = true; target.ghost = true; target.revealed = targetPlayer.name; myCat.revealed = p.name;
+      room.lastShot.outcome = 'guardian-eliminated';
       room.banner = `Coup de feu ! ${p.name} s'est révélé en éliminant ${targetPlayer.name} !`; room.bannerT = 4;
       addMoment(room, 'shoot-agent', `${p.name} (agent) a tiré sur ${targetPlayer.name}`, target.x, target.y);
     } else {
       // Fausse cible (PNJ ou allié) : le tireur est révélé et hors jeu.
       p.ghost = true; myCat.ghost = true; myCat.revealed = p.name;
       const who = targetPlayer ? `c'était ${targetPlayer.name}, un allié` : "c'était un vrai chat du toit";
+      room.lastShot.outcome = 'false-target';
       room.banner = `Fausse cible ! ${p.name} est révélé et éliminé (${who}).`; room.bannerT = 4;
       addMoment(room, 'shoot-ko', `${p.name} a tiré sur le mauvais chat`, target.x, target.y);
     }
