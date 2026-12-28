@@ -109,3 +109,13 @@ test('sans bots : minimum 4 humains', () => {
   svc.setBots(room.code, player.id, false);
   assert.throws(() => svc.startGame(room.code, player.id), /au moins 4/);
 });
+
+test('client : enterRoom re-rend l\u2019état reçu avant l\u2019ack (bouton hôte actif dès la création)', () => {
+  const fs = require('node:fs');
+  const path = require('node:path');
+  const app = fs.readFileSync(path.join(__dirname, '..', 'public', 'chats-du-cafe', 'app.js'), 'utf8');
+  // L'état est diffusé par le serveur avant l'ack room:create/room:join :
+  // sans re-rendu après l'affectation de myId, l'hôte voit « En attente de l'hôte… ».
+  assert.match(app, /function enterRoom\(res\) \{[\s\S]*?myId = res\.playerId;[\s\S]*?if \(state && state\.code === res\.code\) renderCurrent\(\);/);
+  assert.match(app, /function renderCurrent\(\) \{[\s\S]*?renderLobby\(\);/);
+});

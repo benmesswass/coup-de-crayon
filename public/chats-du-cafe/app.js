@@ -57,6 +57,10 @@
     localStorage.setItem(`chats-token-${res.code}`, res.token);
     history.replaceState(null, '', `/chats-du-cafe/?code=${res.code}`);
     homeError('');
+    // Le serveur diffuse l'état avant l'ack de création/join : le premier rendu
+    // a donc pu se faire avec myId=null (bouton hôte désactivé). Re-rendre
+    // maintenant que l'identité est connue.
+    if (state && state.code === res.code) renderCurrent();
   }
   $('#btn-create').addEventListener('click', create);
   $('#btn-join').addEventListener('click', join);
@@ -388,10 +392,14 @@
           : '🕵️ Tu es un chat gardien : trouve les voleurs, une seule accusation !');
       }
     }
-    if (s.phase === 'lobby') { show('lobby'); renderLobby(); }
-    else if (s.phase === 'playing') { show('game'); renderGame(); }
-    else if (s.phase === 'ended') { show('end'); renderEnd(); }
+    renderCurrent();
   });
+  function renderCurrent() {
+    if (!state) return;
+    if (state.phase === 'lobby') { show('lobby'); renderLobby(); }
+    else if (state.phase === 'playing') { show('game'); renderGame(); }
+    else if (state.phase === 'ended') { show('end'); renderEnd(); }
+  }
   socket.on('connect', () => {
     // Reconnexion auto si on avait un code + token.
     if (codeFromUrl && !state) {
