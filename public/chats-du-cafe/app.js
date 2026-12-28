@@ -34,38 +34,90 @@ const codeFromUrl = (new URLSearchParams(location.search).get('code') || '').toU
 if (codeFromUrl) $('#join-code').value = codeFromUrl;
 function myName() { const n = $('#name').value.trim(); if (n) localStorage.setItem('chats-name', n); return n; }
 function homeError(m) { $('#home-error').textContent = m; }
+let currentRoom = null; // { code, token } pour la reconnexion automatique
 function enterRoom(res) {
   myId = res.playerId;
+  currentRoom = { code: res.code, token: res.token };
   localStorage.setItem(`chats-token-${res.code}`, res.token);
   history.replaceState(null, '', `/chats-du-cafe/?code=${res.code}`);
   homeError('');
   if (state && state.code === res.code) renderCurrent();
 }
+// ---------- partie publique : présence + salons ouverts ----------
+let publicStatus = null;
+function renderPublicStatus() {
+  const box = $('#public-box');
+  if (!box) return;
+  if (!publicStatus) { box.innerHTML = '<p class="hint">Recherche de joueurs en ligne…</p>'; return; }
+  const { online, waiting, publicRooms } = publicStatus;
+  const rooms = publicRooms.length
+    ? `<div class="public-rooms"><p class="hint">Parties publiques ouvertes :</p>${publicRooms.map((r) => `<button class="public-room" data-public-code="${escapeHtml(r.code)}"><b>${escapeHtml(r.code)}</b><span>${r.players} joueur${r.players > 1 ? 's' : ''} · min ${r.min} · max ${r.max}</span><span class="tag">Rejoindre</span></button>`).join('')}</div>`
+    : '<p class="hint">Aucune partie publique en attente : lance-la, les prochains joueurs te rejoindront (bots en attendant).</p>';
+  box.innerHTML = `<p class="public-presence"><span class="dot"></span>${online} en ligne${waiting ? ` · ${waiting} en attente d'une partie publique` : ''}</p>${rooms}`;
+  box.querySelectorAll('[data-public-code]').forEach((b) => b.addEventListener('click', () => joinPublic(b.dataset.publicCode)));
+}
+async function refreshPublicStatus() {
+  if (state) return;
+  try {
+    const r = await fetch('/api/chats/public-status', { cache: 'no-store' });
+    if (!r.ok) return;
+    publicStatus = await r.json();
+    if (!state) renderPublicStatus();
+  } catch { /* présence optionnelle */ }
+}
+setInterval(refreshPublicStatus, 5000);
+async function joinPublic(code) {
+  const r = await emit('room:join-public', code ? { name: myName(), code } : { name: myName() });
+  if (!r.ok) { homeError(r.error.message); refreshPublicStatus(); return; }
+  enterRoom(r);
+}
+$('#btn-public').addEventListener('click', () => joinPublic());
 $('#btn-create').addEventListener('click', async () => { const r = await emit('room:create', { name: myName() }); if (!r.ok) return homeError(r.error.message); enterRoom(r); });
 $('#btn-join').addEventListener('click', async () => {
   const code = $('#join-code').value.trim().toUpperCase();
   const r = await emit('room:join', { code, name: myName(), token: localStorage.getItem(`chats-token-${code}`) || undefined });
   if (!r.ok) return homeError(r.error.message); enterRoom(r);
 });
-$('#btn-leave').addEventListener('click', async () => { await emit('room:leave'); state = null; myId = null; show('home'); history.replaceState(null, '', '/chats-du-cafe/'); });
+$('#btn-leave').addEventListener('click', async () => { await emit('room:leave'); state = null; myId = null; currentRoom = null; show('home'); history.replaceState(null, '', '/chats-du-cafe/'); refreshPublicStatus(); });
 $('#btn-copy').addEventListener('click', async () => { try { await navigator.clipboard.writeText(inviteUrl(state.code)); toast('Lien copié !'); } catch { toast(inviteUrl(state.code)); } });
 $('#bots-toggle').addEventListener('change', (e) => emit('lobby:bots', { bots: e.target.checked }));
 $('#btn-start').addEventListener('click', async () => { ensureAudio(true); const r = await emit('game:start'); if (!r.ok) toast(r.error.message); });
 $('#btn-again').addEventListener('click', async () => { const r = await emit('game:reset'); if (!r.ok) toast(r.error.message); });
 
+let publicDeadlineLocal = null;
+function publicCountdownText() {
+  const humans = state.players.filter((p) => !p.bot && p.connected).length;
+  if (publicDeadlineLocal) {
+    const sec = Math.max(0, Math.ceil((publicDeadlineLocal - Date.now()) / 1000));
+    return sec > 0
+      ? `▶ Partie publique : démarrage automatique dans ${sec} s (${humans} joueur${humans > 1 ? 's' : ''}, les bots complètent jusqu'à ${state.limits?.min || 4}).`
+      : '▶ Démarrage…';
+  }
+  return '▶ Partie publique : en attente de joueurs…';
+}
+setInterval(() => {
+  if (state?.public && state.phase === 'lobby') $('#lobby-hint').textContent = publicCountdownText();
+}, 250);
 function renderLobby() {
   $('#lobby-code').textContent = state.code;
+  $('#lobby-title').textContent = state.public ? '▶ Partie publique' : 'Salon';
+  $('#lobby-invite-hint').classList.toggle('hidden', !!state.public);
+  $('#qr').classList.toggle('hidden', !!state.public);
+  $('#lobby-share').classList.toggle('hidden', !!state.public);
   const url = inviteUrl(state.code);
   $('#share-whatsapp').href = `https://wa.me/?text=${encodeURIComponent(`Viens jouer à Chats du café 3D avec nous (code ${state.code}) : ${url}`)}`;
   const qrEl = $('#qr');
   if (qrEl.dataset.code !== state.code && window.qrcode) { qrEl.dataset.code = state.code; const qr = window.qrcode(0, 'M'); qr.addData(url); qr.make(); qrEl.innerHTML = qr.createImgTag(5, 8); }
   const isHost = state.hostId === myId;
   $('#player-list').innerHTML = state.players.map((p) => `<li><span>${p.id === myId ? '🐱 ' : ''}${escapeHtml(p.name)}${p.bot ? ' 🤖' : ''}</span><span class="tag">${p.id === state.hostId ? 'hôte' : (p.connected || p.bot ? 'prêt' : 'déconnecté')}</span></li>`).join('');
-  $('#bots-toggle').checked = state.settings.bots; $('#bots-toggle').disabled = !isHost;
+  $('#bots-toggle').checked = state.settings.bots; $('#bots-toggle').disabled = !isHost || !!state.public;
+  document.querySelector('.toggle')?.classList.toggle('hidden', !!state.public);
+  $('#btn-start').classList.toggle('hidden', !!state.public);
   $('#btn-start').disabled = !isHost;
   $('#btn-start').textContent = isHost ? 'Lancer la manche' : "En attente de l'hôte…";
   const humans = state.players.filter((p) => !p.bot).length;
-  $('#lobby-hint').textContent = state.settings.bots ? `${humans} joueur(s) — les bots complètent jusqu'à 4. Tu peux lancer en solo !` : `${humans}/4 joueurs minimum sans bots.`;
+  $('#lobby-hint').textContent = state.public ? publicCountdownText()
+    : state.settings.bots ? `${humans} joueur(s) — les bots complètent jusqu'à 4. Tu peux lancer en solo !` : `${humans}/4 joueurs minimum sans bots.`;
 }
 
 // ---------- coordonnées serveur -> monde 3D ----------
@@ -1511,8 +1563,8 @@ function renderEnd() {
   $('#btn-replay-play').onclick=playReplay;
   $('#btn-replay-play').disabled=!state.moments.length;
   const isHost = state.hostId === myId;
-  $('#btn-again').disabled = !isHost;
-  $('#btn-again').textContent = isHost ? 'Rejouer une manche' : "En attente de l'hôte…";
+  $('#btn-again').disabled = !(isHost || state.public);
+  $('#btn-again').textContent = isHost || state.public ? 'Rejouer une manche' : "En attente de l'hôte…";
   $('#share-result').href = `https://wa.me/?text=${encodeURIComponent(`Chats du café 3D : ${thievesWin ? 'les agents secrets ont gagné 🕶️' : 'les chasseurs ont gagné 🔫'} Trouve le chat suspect : ${location.origin}/chats-du-cafe/`)}`;
 }
 function renderCurrent() {
@@ -1526,6 +1578,7 @@ socket.on('state', (s) => {
   if (prevGhost === false && ghostNow) vibrate([70, 45, 110]);
   if (s.phase === 'playing') prevGhost = ghostNow;
   state = s;
+  publicDeadlineLocal = s.autoStartAt ? Date.now() + (s.autoStartAt - (s.now || Date.now())) : null;
   if (s.phase !== lastPhase) {
     lastPhase = s.phase;
     if (s.phase === 'playing' && s.me) { maybeShowTutorial();
@@ -1537,9 +1590,13 @@ socket.on('state', (s) => {
   renderCurrent();
 });
 socket.on('connect', () => {
-  if (codeFromUrl && !state) {
+  if (currentRoom) {
+    emit('room:join', { code: currentRoom.code, name: savedName || 'Chat', token: currentRoom.token })
+      .then((r) => { if (r.ok) enterRoom(r); });
+  } else if (codeFromUrl && !state) {
     const token = localStorage.getItem(`chats-token-${codeFromUrl}`);
     if (token) emit('room:join', { code: codeFromUrl, name: savedName || 'Chat', token }).then((r) => { if (r.ok) enterRoom(r); });
   }
 });
 show('home');
+refreshPublicStatus();

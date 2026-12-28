@@ -6,6 +6,7 @@
 // Le dessin passe à part : "draw" relaie chaque opération aux autres, "canvas" donne le dessin entier à l'arrivée.
 const { GameError } = require('../errors');
 const v = require('./validate');
+const { cleanPublicName } = require('../publicName');
 
 function registerSocketApi({ io, service, logger, metrics }) {
   io.on('connection', (socket) => {
@@ -52,6 +53,26 @@ function registerSocketApi({ io, service, logger, metrics }) {
       const { room, player } = service.createRoom(name, socket.id);
       bind(room.code, player.id);
       return { code: room.code, playerId: player.id, token: player.token };
+    });
+
+    // Matchmaking public : rejoint le salon public ouvert le plus rempli
+    // (ou celui choisi dans la liste), sinon en crée un. Anti-abus : un seul
+    // salon à la fois par socket + limite de tentatives.
+    const publicAttempts = [];
+    on('room:join-public', (p) => {
+      const nowMs = Date.now();
+      while (publicAttempts.length && publicAttempts[0] < nowMs - 60000) publicAttempts.shift();
+      if (publicAttempts.length >= 8) throw new GameError('RATE_LIMITED', 'Trop de tentatives, attends une minute.');
+      publicAttempts.push(nowMs);
+      if (!cleanPublicName(p.name, 20)) throw new GameError('NAME_REJECTED', 'Pseudo refusé en partie publique : pas de lien ni d\'insulte, 2 à 20 caractères.');
+      const prev = socket.data;
+      if (prev.code && prev.playerId) { service.leave(prev.code, prev.playerId); socket.leave(prev.code); socket.data = {}; }
+      const wanted = p.code ? v.code(p.code) : null;
+      const { room, player, created } = service.joinPublic(p.name, socket.id, wanted);
+      socket.data = { code: room.code, playerId: player.id };
+      socket.join(room.code);
+      socket.emit('canvas', service.canvasFor(room.code));
+      return { code: room.code, playerId: player.id, token: player.token, public: true, created };
     });
 
     on('room:join', (p) => {
@@ -104,7 +125,7 @@ function registerSocketApi({ io, service, logger, metrics }) {
     socket.emit('kicked');
   }
 
-  return { broadcast, kick };
+  return { broadcast, kick, onlineCount: () => io.sockets.sockets.size };
 }
 
 module.exports = { registerSocketApi };

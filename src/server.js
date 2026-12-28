@@ -18,6 +18,8 @@ function createApp({ logger = createLogger({ level: process.env.LOG_LEVEL || 'in
   const metrics = createMetrics();
   const startedAt = Date.now();
   let api = null;
+  let chatsApi = null;
+  let chatsService = null;
 
   const service = createRoomService({
     logger,
@@ -31,6 +33,15 @@ function createApp({ logger = createLogger({ level: process.env.LOG_LEVEL || 'in
   const app = express();
   app.disable('x-powered-by');
 
+  // Présence publique pour le hub / les accueils : aucun pseudo, aucune
+  // donnée personnelle, juste des compteurs et les salons ouverts.
+  const publicStatus = (status) => (req, res) => {
+    res.set('Access-Control-Allow-Origin', '*');
+    res.set('Cache-Control', 'no-store');
+    res.json(status());
+  };
+  app.get('/api/public-status', publicStatus(() => service.publicStatus(api?.onlineCount())));
+  app.get('/api/chats/public-status', publicStatus(() => chatsService.publicStatus(chatsApi?.onlineCount())));
   app.get('/healthz', (req, res) => {
     res.json({ ok: true, uptimeSec: Math.round((Date.now() - startedAt) / 1000), ...service.stats(), counters: metrics.snapshot() });
   });
@@ -59,8 +70,16 @@ function createApp({ logger = createLogger({ level: process.env.LOG_LEVEL || 'in
   const server = http.createServer(app);
   const io = new Server(server, { maxHttpBufferSize: 32_000, pingInterval: 20_000, pingTimeout: 25_000 });
   api = registerSocketApi({ io, service, logger, metrics });
-  const chatsService = createChatsService({ rng });
-  registerChatsApi({ io, service: chatsService, logger });
+  chatsService = createChatsService({
+    rng,
+    onChange: (room) => chatsApi?.handleChange(room),
+    config: {
+      ...(timing?.chatsPublicWaitMs !== undefined ? { publicSoloWaitMs: timing.chatsPublicWaitMs } : {}),
+      ...(timing?.chatsPublicCountdownMs !== undefined ? { publicCountdownMs: timing.chatsPublicCountdownMs } : {}),
+      ...(timing?.publicEmptyGraceMs !== undefined ? { publicEmptyGraceMs: timing.publicEmptyGraceMs } : {}),
+    },
+  });
+  chatsApi = registerChatsApi({ io, service: chatsService, logger });
 
   const sweeper = setInterval(() => { service.sweep(); chatsService.sweep(); }, 10 * 60 * 1000);
   sweeper.unref();
@@ -68,11 +87,12 @@ function createApp({ logger = createLogger({ level: process.env.LOG_LEVEL || 'in
   function close() {
     clearInterval(sweeper);
     service.shutdown();
+    chatsService.shutdown();
     io.close();
     return new Promise((resolve) => server.close(() => resolve()));
   }
 
-  return { app, server, io, service, close };
+  return { app, server, io, service, chatsService, close };
 }
 
 if (require.main === module) {

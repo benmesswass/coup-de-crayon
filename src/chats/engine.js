@@ -34,6 +34,7 @@ const ROOF_PROPS = [
   { x: 850, y: 660, r: 72 }, { x: 50, y: 540, r: 72 },
 ];
 const NPC_COUNT = 20;
+const { cleanPublicName, uniquePublicName } = require('../publicName');
 const CODE_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ';
 
 class ChatsError extends Error {
@@ -43,10 +44,12 @@ class ChatsError extends Error {
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
 
-function createChatsService({ rng = Math.random, now = () => Date.now(), config = {} } = {}) {
+function createChatsService({ rng = Math.random, now = () => Date.now(), config = {}, onChange = () => {} } = {}) {
   const cfg = {
     durationSec: 90, fishGoal: 5, stealSec: 2, laserStealSec: 1.2,
-    hungerSec: 75, minPlayers: 4, maxPlayers: 8, ...config,
+    hungerSec: 75, minPlayers: 4, maxPlayers: 8,
+    publicSoloWaitMs: 8000, publicCountdownMs: 5000,
+    publicEmptyGraceMs: 30000, maxPublicRooms: 500, ...config,
   };
   const rooms = new Map();
   let seq = 0;
@@ -64,7 +67,8 @@ function createChatsService({ rng = Math.random, now = () => Date.now(), config 
   }
 
   function cleanName(name) {
-    const n = String(name || '').trim().slice(0, 16);
+    // eslint-disable-next-line no-control-regex
+    const n = String(name || '').replace(/[\u0000-\u001f\u007f<>]/g, '').replace(/\s+/g, ' ').trim().slice(0, 16);
     if (!n) throw new ChatsError('NAME_REQUIRED', 'Choisis un pseudo.');
     return n;
   }
@@ -78,9 +82,11 @@ function createChatsService({ rng = Math.random, now = () => Date.now(), config 
     };
   }
 
-  function createRoom(name, socketId) {
+  function createRoom(name, socketId, { isPublic = false } = {}) {
     const room = {
-      code: newCode(), phase: 'lobby', hostId: null, players: new Map(),
+      code: newCode(), public: !!isPublic, createdAt: now(),
+      autoStartAt: null, autoTimer: null, emptyTimer: null,
+      phase: 'lobby', hostId: null, players: new Map(),
       cats: [], fish: [], stolen: 0, timeLeft: cfg.durationSec, elapsed: 0,
       laser: null, laserAt: [25, 60], moments: [], winner: null, social: null, socialAt: 7, socialSeq: 0, yarn: null,
       settings: { bots: true }, createdAt: now(), lastActivity: now(),
@@ -90,7 +96,92 @@ function createChatsService({ rng = Math.random, now = () => Date.now(), config 
     room.hostId = player.id;
     room.players.set(player.id, player);
     rooms.set(room.code, room);
+    schedulePublic(room);
+    onChange(room);
     return { room, player };
+  }
+
+  // ---------- parties publiques (matchmaking) ----------
+  const humansOf = (room) => [...room.players.values()].filter((p) => !p.bot);
+  const connectedHumans = (room) => humansOf(room).filter((p) => p.connected);
+
+  function publicCandidates() {
+    return [...rooms.values()]
+      .filter((r) => r.public && r.phase === 'lobby'
+        && connectedHumans(r).length >= 1 && humansOf(r).length < cfg.maxPlayers)
+      .sort((a, b) => connectedHumans(b).length - connectedHumans(a).length || a.createdAt - b.createdAt);
+  }
+
+  function joinPublic(rawName, socketId, wantedCode = null) {
+    const name = cleanPublicName(rawName, 16);
+    if (!name) throw new ChatsError('NAME_REJECTED', 'Pseudo refusé en partie publique : pas de lien ni d\'insulte, 2 à 16 caractères.');
+    let room = null;
+    if (wantedCode) {
+      const wanted = rooms.get(String(wantedCode).toUpperCase().trim());
+      if (wanted?.public && wanted.phase === 'lobby' && humansOf(wanted).length < cfg.maxPlayers) room = wanted;
+    }
+    if (!room) room = publicCandidates()[0] || null;
+    if (!room) {
+      if ([...rooms.values()].filter((r) => r.public).length >= cfg.maxPublicRooms) {
+        throw new ChatsError('PUBLIC_FULL', 'Trop de parties publiques en cours, réessaie dans un instant.');
+      }
+      const created = createRoom(name, socketId, { isPublic: true });
+      return { ...created, created: true };
+    }
+    const unique = uniquePublicName(name, humansOf(room).map((p) => p.name), 16);
+    const player = makePlayer(unique, socketId);
+    room.players.set(player.id, player);
+    room.lastActivity = now();
+    clearTimeout(room.emptyTimer); room.emptyTimer = null;
+    schedulePublic(room);
+    onChange(room);
+    return { room, player, rejoined: false, created: false };
+  }
+
+  // Démarrage automatique public : plein = immédiat ; dès 2 humains, compte
+  // à rebours court (les bots complètent jusqu'à 4) ; seul, courte attente
+  // puis démarrage avec bots. Un compte à rebours lancé n'est pas repoussé.
+  function schedulePublic(room) {
+    if (!room.public) return;
+    clearTimeout(room.autoTimer); room.autoTimer = null;
+    if (room.phase !== 'lobby') { room.autoStartAt = null; return; }
+    room.settings.bots = true;
+    const connected = connectedHumans(room).length;
+    if (connected < 1) { room.autoStartAt = null; return; }
+    const target = connected >= 2 ? cfg.publicCountdownMs : cfg.publicSoloWaitMs;
+    const delay = humansOf(room).length >= cfg.maxPlayers ? 0
+      : room.autoStartAt ? Math.min(Math.max(0, room.autoStartAt - now()), target) : target;
+    room.autoStartAt = now() + delay;
+    room.autoTimer = setTimeout(() => {
+      room.autoTimer = null; room.autoStartAt = null;
+      if (rooms.get(room.code) !== room || room.phase !== 'lobby') return;
+      if (connectedHumans(room).length < 1) { onChange(room); return; }
+      try { startGameInternal(room); onChange(room); } catch { onChange(room); }
+    }, delay);
+    room.autoTimer.unref?.();
+  }
+
+  function scheduleEmptyCleanup(room) {
+    if (!room.public) return;
+    if (connectedHumans(room).length) { clearTimeout(room.emptyTimer); room.emptyTimer = null; return; }
+    if (room.emptyTimer) return;
+    room.emptyTimer = setTimeout(() => {
+      room.emptyTimer = null;
+      if (rooms.get(room.code) === room && !connectedHumans(room).length) {
+        clearTimeout(room.autoTimer);
+        rooms.delete(room.code);
+      }
+    }, cfg.publicEmptyGraceMs);
+    room.emptyTimer.unref?.();
+  }
+
+  function publicStatus(online) {
+    const open = publicCandidates();
+    return {
+      online: Number.isFinite(online) ? online : [...rooms.values()].reduce((n, r) => n + connectedHumans(r).length, 0),
+      waiting: open.reduce((n, r) => n + connectedHumans(r).length, 0),
+      publicRooms: open.map((r) => ({ code: r.code, players: connectedHumans(r).length, min: cfg.minPlayers, max: cfg.maxPlayers })),
+    };
   }
 
   function getRoom(code) {
@@ -105,6 +196,8 @@ function createChatsService({ rng = Math.random, now = () => Date.now(), config 
       for (const p of room.players.values()) {
         if (p.token === token && !p.bot) {
           p.socketId = socketId; p.connected = true; room.lastActivity = now();
+          clearTimeout(room.emptyTimer); room.emptyTimer = null;
+          schedulePublic(room); onChange(room);
           return { room, player: p, rejoined: true };
         }
       }
@@ -115,6 +208,8 @@ function createChatsService({ rng = Math.random, now = () => Date.now(), config 
     const player = makePlayer(cleanName(name), socketId);
     room.players.set(player.id, player);
     room.lastActivity = now();
+    clearTimeout(room.emptyTimer); room.emptyTimer = null;
+    schedulePublic(room); onChange(room);
     return { room, player, rejoined: false };
   }
 
@@ -126,6 +221,7 @@ function createChatsService({ rng = Math.random, now = () => Date.now(), config 
 
   function setBots(code, playerId, bots) {
     const room = getRoom(code);
+    if (room.public) throw new ChatsError('PUBLIC_ROOM', 'Bots de remplissage toujours actifs en partie publique.');
     if (room.hostId !== playerId) throw new ChatsError('NOT_HOST', "Seul l'hôte peut changer les réglages.");
     if (room.phase !== 'lobby') throw new ChatsError('ALREADY_STARTED', 'La partie a déjà commencé.');
     room.settings.bots = !!bots;
@@ -176,8 +272,22 @@ function createChatsService({ rng = Math.random, now = () => Date.now(), config 
 
   function startGame(code, playerId) {
     const room = getRoom(code);
+    if (room.public) throw new ChatsError('PUBLIC_ROOM', 'La partie publique démarre automatiquement.');
     if (room.hostId !== playerId) throw new ChatsError('NOT_HOST', "Seul l'hôte peut lancer la partie.");
+    return startGameInternal(room);
+  }
+
+  function startGameInternal(room) {
     if (room.phase === 'playing') throw new ChatsError('ALREADY_STARTED', 'La partie a déjà commencé.');
+    clearTimeout(room.autoTimer); room.autoTimer = null; room.autoStartAt = null;
+    if (room.public) {
+      room.settings.bots = true;
+      const host = room.players.get(room.hostId);
+      if (!host || !host.connected) {
+        const next = connectedHumans(room)[0] || humansOf(room)[0];
+        if (next) room.hostId = next.id;
+      }
+    }
     // Retire les anciens bots (re-lancement après une manche).
     for (const [pid, p] of room.players) if (p.bot) room.players.delete(pid);
     const humans = [...room.players.values()];
@@ -219,9 +329,14 @@ function createChatsService({ rng = Math.random, now = () => Date.now(), config 
 
   function resetToLobby(code, playerId) {
     const room = getRoom(code);
-    if (room.hostId !== playerId) throw new ChatsError('NOT_HOST', "Seul l'hôte peut relancer.");
+    if (room.public) {
+      playerOf(room, playerId);
+      if (room.phase !== 'ended') throw new ChatsError('BAD_PHASE', 'Attends la fin de la manche.');
+    } else if (room.hostId !== playerId) throw new ChatsError('NOT_HOST', "Seul l'hôte peut relancer.");
     room.phase = 'lobby'; room.cats = []; room.fish = []; room.winner = null;
     for (const [pid, p] of room.players) if (p.bot) room.players.delete(pid);
+    room.lastActivity = now();
+    schedulePublic(room); scheduleEmptyCleanup(room); onChange(room);
     return room;
   }
 
@@ -637,6 +752,8 @@ function createChatsService({ rng = Math.random, now = () => Date.now(), config 
     const bowlDist = myCat ? Math.min(...BOWLS.map((b) => dist(myCat, b))) : null;
     return {
       code: room.code, phase: room.phase, hostId: room.hostId,
+      public: !!room.public, autoStartAt: room.autoStartAt || null, now: now(),
+      limits: { min: cfg.minPlayers, max: cfg.maxPlayers },
       settings: room.settings,
       players: [...room.players.values()].map((p) => ({
         id: p.id, name: p.name, bot: p.bot, connected: p.connected,
@@ -671,7 +788,13 @@ function createChatsService({ rng = Math.random, now = () => Date.now(), config 
     const room = rooms.get(code);
     if (!room) return;
     const p = room.players.get(playerId);
-    if (p && p.socketId === socketId) { p.connected = false; p.input = { x: 0, y: 0 }; }
+    if (p && p.socketId === socketId) {
+      p.connected = false; p.input = { x: 0, y: 0 };
+      // Salon public : si plus personne n'est là, le compte à rebours repart
+      // de zéro au retour (schedulePublic) et le nettoyage vide est armé.
+      if (room.public && connectedHumans(room).length <= 1) room.autoStartAt = null;
+      schedulePublic(room); scheduleEmptyCleanup(room);
+    }
   }
 
   function leave(code, playerId) {
@@ -682,16 +805,33 @@ function createChatsService({ rng = Math.random, now = () => Date.now(), config 
       const next = [...room.players.values()].find((p) => !p.bot);
       room.hostId = next ? next.id : null;
     }
-    if (![...room.players.values()].some((p) => !p.bot)) rooms.delete(code);
+    if (![...room.players.values()].some((p) => !p.bot)) {
+      clearTimeout(room.autoTimer); clearTimeout(room.emptyTimer);
+      rooms.delete(code);
+      return;
+    }
+    if (room.public && connectedHumans(room).length <= 1) room.autoStartAt = null;
+    schedulePublic(room); scheduleEmptyCleanup(room); onChange(room);
   }
 
   function sweep() {
     const cutoff = now() - 30 * 60 * 1000;
-    for (const [code, room] of rooms) if (room.lastActivity < cutoff) rooms.delete(code);
+    for (const [code, room] of rooms) {
+      const emptyPublic = room.public && !connectedHumans(room).length
+        && room.lastActivity < now() - cfg.publicEmptyGraceMs;
+      if (room.lastActivity < cutoff || emptyPublic) {
+        clearTimeout(room.autoTimer); clearTimeout(room.emptyTimer);
+        rooms.delete(code);
+      }
+    }
+  }
+
+  function shutdown() {
+    for (const room of rooms.values()) { clearTimeout(room.autoTimer); clearTimeout(room.emptyTimer); }
   }
 
   return {
-    createRoom, joinRoom, getRoom, setBots, startGame, resetToLobby,
+    createRoom, joinRoom, joinPublic, publicStatus, getRoom, setBots, startGame, resetToLobby, shutdown,
     setInput, doAction, accuse, shoot, tickRoom, viewFor, disconnect, leave, sweep,
     stats: () => ({ chatsRooms: rooms.size }),
     _rooms: rooms,

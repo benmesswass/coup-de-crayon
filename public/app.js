@@ -97,6 +97,29 @@
   if (PATH_CODE && session.get()?.code !== PATH_CODE) track('invite_landed');
 
   const frText = (s) => esc(String(s).replace(/ ([:;!?])/g, '\u00a0$1'));
+
+  // ---------- partie publique : présence + salons ouverts ----------
+  let publicStatus = null;
+  function publicStatusHtml() {
+    if (!publicStatus) return '<p class="muted small" id="public-presence">Recherche de joueurs en ligne…</p><div id="public-rooms"></div>';
+    const { online, waiting, publicRooms } = publicStatus;
+    const presence = `<p class="public-presence" id="public-presence"><span class="dot"></span>${online} en ligne${waiting ? ` · ${waiting} en attente d'une partie publique` : ''}</p>`;
+    const rooms = publicRooms.length
+      ? `<div class="public-rooms" id="public-rooms"><p class="muted small">Parties publiques ouvertes :</p>${publicRooms.map((r) => `<button class="public-room" data-act="joinPublicRoom" data-code="${esc(r.code)}"><b>${esc(r.code)}</b><span>${r.players} joueur${r.players > 1 ? 's' : ''} · min ${r.min} · max ${r.max}</span><span class="tag you">Rejoindre</span></button>`).join('')}</div>`
+      : '<div id="public-rooms"><p class="muted small">Aucune partie publique en attente : lance-la, les prochains joueurs te rejoindront.</p></div>';
+    return presence + rooms;
+  }
+  async function refreshPublicStatus() {
+    if (S) return;
+    try {
+      const r = await fetch('/api/public-status', { cache: 'no-store' });
+      if (!r.ok) return;
+      publicStatus = await r.json();
+      const el = $('public-box');
+      if (el && !S) el.innerHTML = publicStatusHtml();
+    } catch { /* présence optionnelle */ }
+  }
+  setInterval(refreshPublicStatus, 5000);
   const isHost = () => S.hostId === S.you;
   const nameOf = (id) => S.game?.names?.[id] || S.players.find((p) => p.id === id)?.name || '?';
   const serverNow = () => Date.now() + clockOffset;
@@ -355,11 +378,15 @@
           <input type="text" id="name-in" maxlength="20" autocomplete="nickname" enterkeyhint="go" placeholder="Ex. Wass" value="${esc(name)}"></div>
         ${PATH_CODE
           ? `<button class="btn block" data-act="join" data-code="${PATH_CODE}">Rejoindre la partie ${PATH_CODE}</button>
-             <button class="btn ghost block" data-act="create">Créer ma propre partie</button>`
-          : `<button class="btn block" data-act="create">Créer une partie</button>
+             <button class="btn blue block" data-act="public">▶ Partie publique</button>
+             <button class="btn ghost block" data-act="create">Créer ma propre partie privée</button>`
+          : `<button class="btn blue block public-cta" data-act="public">▶ Partie publique</button>
+             <p class="muted small public-sub">On te place automatiquement avec d'autres joueurs en ligne. Démarrage auto dès 2 joueurs.</p>
+             <button class="btn block" data-act="create">Créer une partie privée</button>
              <p class="or">ou rejoindre avec un code</p>
              <div class="row"><input type="text" id="code-in" class="grow" maxlength="4" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="ABCD" aria-label="Code de la partie">
              <button class="btn ghost" data-act="join">Rejoindre</button></div>`}
+        <div id="public-box" class="public-box">${publicStatusHtml()}</div>
       </form>
       ${s?.code && s.code !== PATH_CODE ? `<button class="resume" data-act="resume">Reprendre la partie <b>${esc(s.code)}</b></button>` : ''}
       ${rulesBlock()}
@@ -405,6 +432,21 @@
     const n = S.players.filter((p) => !p.spectator && !p.left).length;
     const ok = n >= S.limits.min && n <= S.limits.max;
     const sb = scoreboard();
+    if (S.public) {
+      return `<section>
+      <div class="invite public-lobby">
+        <p class="muted">▶ Partie publique</p>
+        <div class="big-code">${esc(S.code)}</div>
+        <p class="waiting" id="public-countdown">${publicCountdownText()}</p>
+      </div>
+      <div class="section">
+        <div class="spread"><h3>Joueurs</h3><span class="muted">${n} / ${S.limits.max} · min ${S.limits.min}</span></div>
+        <ul class="plist">${S.players.filter((p) => !p.left).map((p) => playerRow(p, false)).join('')}</ul>
+      </div>
+      ${sb ? `<div class="section"><div class="spread"><h3>Classement</h3><span class="muted small">victoires / parties</span></div>${sb}</div>` : ''}
+      ${rulesBlock()}
+    </section>`;
+    }
     return `<section>
       <div class="invite">
         <p class="muted">Code de la partie</p>
@@ -427,6 +469,17 @@
       </div>
       ${rulesBlock()}
     </section>`;
+  }
+
+  function publicCountdownText() {
+    const n = S.players.filter((p) => !p.spectator && !p.left && p.connected).length;
+    if (S.autoStartAt) {
+      const sec = Math.max(0, Math.ceil((S.autoStartAt - serverNow()) / 1000));
+      return sec > 0 ? `Démarrage automatique dans ${sec} s…` : 'Démarrage…';
+    }
+    return n < S.limits.min
+      ? `En attente d'autres joueurs… (${n}/${S.limits.min} minimum, démarrage auto)`
+      : 'Démarrage automatique…';
   }
 
   function playerRow(p, host) {
@@ -545,7 +598,7 @@
     const mine = g.winners.includes(S.you);
     return `<div class="result"><h2>${mine && winners.length === 1 ? 'Tu gagnes !' : `Victoire de ${winners.join(' et ')} !`}</h2>
       <p>${g.players.filter((p) => !p.gone).length} joueurs, ${g.rounds} manches.</p></div>
-      <div class="section">${isHost() ? '<button class="btn block" data-act="reset">Nouvelle partie</button>' : '<p class="waiting">L\'hôte peut relancer une partie.</p>'}</div>
+      <div class="section">${isHost() || S.public ? `<button class="btn block" data-act="reset">Nouvelle partie${S.public ? ' publique' : ''}</button>` : '<p class="waiting">L\'hôte peut relancer une partie.</p>'}</div>
       ${resultExtras()}
       <div class="section"><div class="spread"><h3>Classement de la soirée</h3><span class="muted small">victoires / parties</span></div>${scoreboard(g.winners)}</div>`;
   }
@@ -559,7 +612,11 @@
     el.textContent = left;
     el.classList.toggle('low', g.phase === 'draw' && left <= 10);
   }
-  setInterval(updateTimer, 250);
+  setInterval(() => {
+    updateTimer();
+    const el = $('public-countdown');
+    if (el && S?.public && S.phase === 'lobby') el.textContent = publicCountdownText();
+  }, 250);
 
   function render() {
     // On ne redessine pas le salon pendant que l'hôte tape ses mots (le texte et le clavier seraient perdus).
@@ -618,6 +675,14 @@
     if (location.pathname !== `/r/${res.code}`) history.replaceState(null, '', `/r/${res.code}`);
   }
 
+  async function doPublic(code) {
+    const name = readName();
+    if (!name) return;
+    const r = await send('room:join-public', code ? { name, code } : { name });
+    if (r.ok) { enterRoom(r, name); track('public_joined', { created: !!r.created }); }
+    else refreshPublicStatus();
+  }
+
   async function doCreate() {
     const name = readName();
     if (!name) return;
@@ -656,6 +721,7 @@
     ui.lastChatN = 0;
     history.replaceState(null, '', '/');
     render();
+    refreshPublicStatus();
   }
 
   async function share() {
@@ -691,6 +757,8 @@
   }
 
   const handlers = {
+    public: () => doPublic(),
+    joinPublicRoom: (b) => doPublic(b.dataset.code),
     create: () => doCreate(),
     join: (b) => doJoin(b.dataset.code),
     resume: () => rejoin(session.get(), false),
@@ -767,7 +835,7 @@
     if (e.target.id === 'g-form') return sendGuess();
     if (PATH_CODE) doJoin(PATH_CODE);
     else if ($('code-in')?.value.trim()) doJoin();
-    else doCreate();
+    else doPublic();
     return undefined;
   });
   app.addEventListener('focusout', (e) => {
@@ -832,4 +900,5 @@
   });
 
   render();
+  refreshPublicStatus();
 })();

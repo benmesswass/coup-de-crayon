@@ -167,3 +167,15 @@ input[type=text]:focus, textarea:focus { border-color: var(--blue); outline: non
 .hub-footer { max-width: 560px; margin: 0 auto; padding: 0 16px 28px; text-align: center; }
 .hub-footer a { color: inherit; opacity: .65; font-size: 14px; text-decoration: underline; text-underline-offset: 3px; }
 .hub-footer a:hover, .hub-footer a:focus-visible { opacity: 1; }
+
+/* Partie publique : présence, salons ouverts, compte à rebours. */
+.btn.public-cta { min-height: 64px; font-size: 22px; }
+.public-sub { text-align: center; }
+.public-box { display: grid; gap: 8px; }
+.public-presence { display: flex; align-items: center; justify-content: center; gap: 8px; font-weight: 800; }
+.public-rooms { display: grid; gap: 6px; }
+.public-room { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 52px; padding: 8px 12px; background: var(--card); border: 2px solid var(--line); border-radius: 12px; cursor: pointer; font: inherit; text-align: left; }
+.public-room b { letter-spacing: .16em; }
+.public-room span { flex: 1; color: var(--muted); font-size: 15px; }
+.public-room .tag { flex: none; }
+.public-lobby .waiting { width: 100%; font-weight: 800; color: var(--ink); }

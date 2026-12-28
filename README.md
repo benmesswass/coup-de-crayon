@@ -12,6 +12,16 @@ Jeu de dessin et de devinettes, de 2 à 10 joueurs. Chacun sur son téléphone, 
 
 En plus : narrateur vocal, classement de la soirée, reconnexion automatique.
 
+**Partie publique** (Coup de Crayon et Chats du café) : bouton sur l'accueil,
+matchmaking automatique vers le salon public ouvert le plus rempli (ou
+création), liste des salons ouverts avec joueurs/min/max, présence en ligne,
+démarrage automatique après un court compte à rebours dès le minimum atteint
+(immédiat si plein ; Chats du café démarre même en solo après ~8 s, les bots
+complètent jusqu'à 4). Les parties privées par code/lien sont inchangées.
+Présence sans donnée personnelle : `GET /api/public-status` et
+`GET /api/chats/public-status` (CORS `*`) →
+`{ online, waiting, publicRooms: [{ code, players, min, max }] }`.
+
 Projet personnel, gratuit et non commercial, sans lien avec un éditeur de jeux. Le site demande aux moteurs de recherche de ne pas l'indexer.
 
 ## Lancer en local
@@ -53,6 +63,7 @@ Chaque événement répond `{ ok: true, ... }` ou `{ ok: false, error: { code, m
 | Événement | Données |
 |---|---|
 | `room:create` / `room:join` / `room:leave` | `{ name }` / `{ code, name, token? }` / – |
+| `room:join-public` | `{ name, code? }` (code = salon de la liste, sinon automatique) |
 | `lobby:settings` (hôte) | `{ settings: { rounds?, drawSec?, words?, customOnly? } }` |
 | `lobby:kick` / `game:start` / `game:reset` / `scores:reset` (hôte) | `{ playerId }` / – |
 | `game:choose` (dessinateur) | `{ index }` |

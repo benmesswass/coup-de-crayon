@@ -6,6 +6,7 @@ const crypto = require('crypto');
 const { GameError } = require('../errors');
 const engine = require('../game/engine');
 const { WORDS } = require('../game/words');
+const { cleanPublicName, uniquePublicName } = require('../publicName');
 
 const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
 const { MIN_PLAYERS, MAX_PLAYERS } = engine;
@@ -16,6 +17,9 @@ const REVEAL_SEC = 6;
 
 function createRoomService({ logger, metrics, onChange = () => {}, onKick = () => {}, rng = Math.random, timing = {} } = {}) {
   const hostGraceMs = timing.hostGraceMs ?? 30000;
+  const publicCountdownMs = timing.publicCountdownMs ?? 5000;
+  const publicEmptyGraceMs = timing.publicEmptyGraceMs ?? 30000;
+  const maxPublicRooms = timing.maxPublicRooms ?? 500;
   const idleMs = timing.idleMs ?? 2 * 60 * 60 * 1000;
   const msPerSec = timing.msPerSec ?? 1000;
   const clock = timing.now ?? Date.now;
@@ -104,14 +108,21 @@ function createRoomService({ logger, metrics, onChange = () => {}, onKick = () =
   function deleteRoom(room) {
     clearTimeout(room.hostTimer);
     clearTimeout(room.timer);
+    clearTimeout(room.autoTimer);
+    clearTimeout(room.emptyTimer);
     rooms.delete(room.code);
     logger.info('room.deleted', { room: room.code });
   }
 
   // ---------- salle ----------
-  function createRoom(name, socketId) {
+  function createRoom(name, socketId, { isPublic = false } = {}) {
     const room = {
       code: newCode(),
+      public: !!isPublic,
+      createdAt: Date.now(),
+      autoStartAt: null,
+      autoTimer: null,
+      emptyTimer: null,
       lastActivity: Date.now(),
       hostId: null,
       players: new Map(),
@@ -127,9 +138,92 @@ function createRoomService({ logger, metrics, onChange = () => {}, onKick = () =
     room.hostId = player.id;
     rooms.set(room.code, room);
     metrics.inc('rooms_created');
-    logger.info('room.created', { room: room.code, playerId: player.id });
+    logger.info('room.created', { room: room.code, playerId: player.id, public: room.public });
+    schedulePublic(room);
     changed(room);
     return { room, player };
+  }
+
+  // ---------- parties publiques (matchmaking) ----------
+  const connectedActive = (room) => activePlayers(room).filter((p) => p.connected);
+
+  function publicCandidates() {
+    return [...rooms.values()]
+      .filter((r) => r.public && r.phase === 'lobby'
+        && connectedActive(r).length >= 1 && activePlayers(r).length < MAX_PLAYERS)
+      .sort((a, b) => connectedActive(b).length - connectedActive(a).length || a.createdAt - b.createdAt);
+  }
+
+  function joinPublic(rawName, socketId, wantedCode = null) {
+    const name = cleanPublicName(rawName, 20);
+    if (!name) fail('NAME_REJECTED', 'Pseudo refusé en partie publique : pas de lien ni d\'insulte, 2 à 20 caractères.');
+    let room = null;
+    if (wantedCode) {
+      const wanted = rooms.get(wantedCode);
+      // Salon de la liste fermé entre-temps : on place automatiquement
+      // ailleurs plutôt que de renvoyer une erreur.
+      if (wanted?.public && wanted.phase === 'lobby' && activePlayers(wanted).length < MAX_PLAYERS) room = wanted;
+    }
+    if (!room) room = publicCandidates()[0] || null;
+    if (!room) {
+      const publicCount = [...rooms.values()].filter((r) => r.public).length;
+      if (publicCount >= maxPublicRooms) fail('PUBLIC_FULL', 'Trop de parties publiques en cours, réessaie dans un instant.');
+      const created = createRoom(name, socketId, { isPublic: true });
+      return { ...created, created: true };
+    }
+    const unique = uniquePublicName(name, [...room.players.values()].filter((p) => !p.left).map((p) => p.name), 20);
+    const player = addPlayer(room, unique, socketId);
+    metrics.inc('players_joined');
+    logger.info('player.joined_public', { room: room.code, playerId: player.id });
+    clearTimeout(room.emptyTimer); room.emptyTimer = null;
+    schedulePublic(room);
+    changed(room);
+    return { room, player, rejoined: false, created: false };
+  }
+
+  // Démarrage automatique : compte à rebours court dès le minimum atteint,
+  // immédiat si le salon est plein. Annulé si on repasse sous le minimum.
+  function schedulePublic(room) {
+    if (!room.public) return;
+    clearTimeout(room.autoTimer); room.autoTimer = null;
+    if (room.phase !== 'lobby') { room.autoStartAt = null; return; }
+    const connected = connectedActive(room).length;
+    if (connected < MIN_PLAYERS) { room.autoStartAt = null; return; }
+    // Un compte à rebours déjà lancé n'est pas repoussé par chaque arrivée.
+    const delay = activePlayers(room).length >= MAX_PLAYERS ? 0
+      : room.autoStartAt ? Math.max(0, room.autoStartAt - clock()) : publicCountdownMs;
+    room.autoStartAt = clock() + delay;
+    room.autoTimer = setTimeout(() => {
+      room.autoTimer = null; room.autoStartAt = null;
+      if (rooms.get(room.code) !== room || room.phase !== 'lobby') return;
+      if (connectedActive(room).length < MIN_PLAYERS) { changed(room); return; }
+      try { startGameInternal(room); } catch (err) { logger.error('public.autostart_failed', { room: room.code, err }); }
+    }, delay);
+    room.autoTimer.unref?.();
+  }
+
+  // Nettoyage : un salon public sans personne de connecté disparaît après un
+  // délai de grâce (reconnexion possible pendant ce délai, via le token).
+  function scheduleEmptyCleanup(room) {
+    if (!room.public) return;
+    if ([...room.players.values()].some((p) => p.connected && !p.left)) {
+      clearTimeout(room.emptyTimer); room.emptyTimer = null; return;
+    }
+    if (room.emptyTimer) return;
+    room.emptyTimer = setTimeout(() => {
+      room.emptyTimer = null;
+      if (rooms.get(room.code) === room && ![...room.players.values()].some((p) => p.connected && !p.left)) deleteRoom(room);
+    }, publicEmptyGraceMs);
+    room.emptyTimer.unref?.();
+  }
+
+  function publicStatus(online) {
+    const open = publicCandidates();
+    return {
+      online: Number.isFinite(online) ? online : stats().connectedPlayers,
+      waiting: open.reduce((n, r) => n + connectedActive(r).length, 0),
+      publicRooms: open.map((r) => ({ code: r.code, players: connectedActive(r).length, min: MIN_PLAYERS, max: MAX_PLAYERS })),
+    };
   }
 
   function joinRoom(code, name, token, socketId) {
@@ -141,7 +235,9 @@ function createRoomService({ logger, metrics, onChange = () => {}, onKick = () =
       if (wasGone) engine.addPlayer(room.game, known.id, known.name);
       if (name && room.phase === 'lobby' && name !== known.name && !nameTaken(room, name, known.id)) known.name = name;
       if (room.hostId === known.id) clearTimeout(room.hostTimer);
+      clearTimeout(room.emptyTimer); room.emptyTimer = null;
       logger.info('player.rejoined', { room: code, playerId: known.id });
+      schedulePublic(room);
       changed(room);
       return { room, player: known, rejoined: true };
     }
@@ -150,6 +246,8 @@ function createRoomService({ logger, metrics, onChange = () => {}, onKick = () =
     const player = addPlayer(room, name, socketId);
     metrics.inc('players_joined');
     logger.info('player.joined', { room: code, playerId: player.id, spectator: player.spectator });
+    clearTimeout(room.emptyTimer); room.emptyTimer = null;
+    schedulePublic(room);
     changed(room);
     return { room, player, rejoined: false };
   }
@@ -167,7 +265,9 @@ function createRoomService({ logger, metrics, onChange = () => {}, onKick = () =
     if (room.hostId === id) transferHost(room);
     logger.info('player.left', { room: code, playerId: id });
     if (![...room.players.values()].some((x) => !x.left)) return deleteRoom(room);
+    schedulePublic(room);
     changed(room);
+    scheduleEmptyCleanup(room);
   }
 
   function disconnect(code, id, socketId) {
@@ -184,11 +284,14 @@ function createRoomService({ logger, metrics, onChange = () => {}, onKick = () =
       }, hostGraceMs);
       room.hostTimer.unref?.();
     }
+    schedulePublic(room);
     changed(room);
+    scheduleEmptyCleanup(room);
   }
 
   function kick(code, id, targetId) {
     const room = mustRoom(code);
+    if (room.public) fail('PUBLIC_ROOM', 'En partie publique, personne ne peut retirer un joueur.');
     requireHost(room, id);
     if (running(room)) fail('BAD_PHASE', 'Attends la fin de la partie.');
     const target = mustPlayer(room, targetId);
@@ -202,6 +305,7 @@ function createRoomService({ logger, metrics, onChange = () => {}, onKick = () =
   // ---------- réglages (hôte, dans le salon) ----------
   function setSettings(code, id, patch) {
     const room = mustRoom(code);
+    if (room.public) fail('PUBLIC_ROOM', 'Réglages fixes en partie publique.');
     requireHost(room, id);
     requirePhase(room, 'lobby');
     Object.assign(room.settings, patch);
@@ -211,8 +315,16 @@ function createRoomService({ logger, metrics, onChange = () => {}, onKick = () =
   // ---------- partie ----------
   function startGame(code, id) {
     const room = mustRoom(code);
+    if (room.public) fail('PUBLIC_ROOM', 'La partie publique démarre automatiquement.');
     requireHost(room, id);
     requirePhase(room, 'lobby');
+    startGameInternal(room);
+  }
+
+  function startGameInternal(room) {
+    const code = room.code;
+    clearTimeout(room.autoTimer); room.autoTimer = null; room.autoStartAt = null;
+    if (room.public && !room.players.get(room.hostId)?.connected) transferHost(room);
     const players = activePlayers(room);
     if (players.length < MIN_PLAYERS) fail('NOT_ENOUGH_PLAYERS', `Il faut au moins ${MIN_PLAYERS} joueurs.`);
     const st = room.settings;
@@ -296,6 +408,7 @@ function createRoomService({ logger, metrics, onChange = () => {}, onKick = () =
 
   function resetScores(code, id) {
     const room = mustRoom(code);
+    if (room.public) fail('PUBLIC_ROOM', 'Classement fixe en partie publique.');
     requireHost(room, id);
     room.scores = {};
     changed(room);
@@ -303,7 +416,10 @@ function createRoomService({ logger, metrics, onChange = () => {}, onKick = () =
 
   function resetToLobby(code, id) {
     const room = mustRoom(code);
-    requireHost(room, id);
+    if (room.public) {
+      mustPlayer(room, id);
+      if (room.phase !== 'game' || room.game?.phase !== 'over') fail('BAD_PHASE', 'Attends la fin de la partie.');
+    } else requireHost(room, id);
     if (room.phase === 'lobby') return;
     for (const p of [...room.players.values()]) {
       if (p.left) removePlayer(room, p.id);
@@ -313,7 +429,9 @@ function createRoomService({ logger, metrics, onChange = () => {}, onKick = () =
     room.game = null;
     clearTimeout(room.timer);
     logger.info('room.reset', { room: code });
+    schedulePublic(room);
     changed(room);
+    scheduleEmptyCleanup(room);
   }
 
   // ---------- vue par joueur (contrat envoyé au client) ----------
@@ -321,6 +439,8 @@ function createRoomService({ logger, metrics, onChange = () => {}, onKick = () =
   function viewFor(room, id) {
     const view = {
       code: room.code,
+      public: !!room.public,
+      autoStartAt: room.autoStartAt || null,
       phase: room.phase,
       hostId: room.hostId,
       you: id,
@@ -371,7 +491,7 @@ function createRoomService({ logger, metrics, onChange = () => {}, onKick = () =
     const limit = Date.now() - idleMs;
     for (const room of [...rooms.values()]) {
       const someoneHere = [...room.players.values()].some((p) => p.connected);
-      if (!someoneHere && room.lastActivity < limit) deleteRoom(room);
+      if (!someoneHere && (room.lastActivity < limit || (room.public && room.lastActivity < Date.now() - publicEmptyGraceMs))) deleteRoom(room);
     }
   }
 
@@ -386,11 +506,14 @@ function createRoomService({ logger, metrics, onChange = () => {}, onKick = () =
   }
 
   function shutdown() {
-    for (const room of rooms.values()) { clearTimeout(room.hostTimer); clearTimeout(room.timer); }
+    for (const room of rooms.values()) {
+      clearTimeout(room.hostTimer); clearTimeout(room.timer);
+      clearTimeout(room.autoTimer); clearTimeout(room.emptyTimer);
+    }
   }
 
   return {
-    createRoom, joinRoom, leave, disconnect, kick, setSettings,
+    createRoom, joinRoom, joinPublic, publicStatus, leave, disconnect, kick, setSettings,
     startGame, choose, guess, draw, canvasFor, resetToLobby, resetScores,
     viewFor, getRoom: (code) => rooms.get(code), sweep, stats, shutdown,
   };

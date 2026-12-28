@@ -3,6 +3,7 @@
 // Transport Socket.io du jeu Chats du café, namespace dédié /chats-du-cafe.
 // Boucle de simulation 10 Hz par partie en cours, vue personnelle poussée à chaque tick.
 const { ChatsError } = require('./engine');
+const { cleanPublicName } = require('../publicName');
 
 function registerChatsApi({ io, service, logger }) {
   const nsp = io.of('/chats-du-cafe');
@@ -36,6 +37,13 @@ function registerChatsApi({ io, service, logger }) {
     timers.set(room.code, timer);
   }
 
+  // Appelé par le moteur à chaque changement de salon (dont démarrage auto
+  // public) : diffusion + boucle de simulation si la manche vient de partir.
+  function handleChange(room) {
+    broadcast(room);
+    if (room.phase === 'playing') ensureLoop(room);
+  }
+
   nsp.on('connection', (socket) => {
     const session = () => {
       const { code, playerId } = socket.data;
@@ -67,6 +75,23 @@ function registerChatsApi({ io, service, logger }) {
       bind(room.code, player.id);
       broadcast(room);
       return { code: room.code, playerId: player.id, token: player.token };
+    });
+    // Matchmaking public : salon public ouvert le plus rempli (ou celui de
+    // la liste), sinon création. Anti-abus : un salon à la fois + limite.
+    const publicAttempts = [];
+    on('room:join-public', (p) => {
+      const nowMs = Date.now();
+      while (publicAttempts.length && publicAttempts[0] < nowMs - 60000) publicAttempts.shift();
+      if (publicAttempts.length >= 8) throw new ChatsError('RATE_LIMITED', 'Trop de tentatives, attends une minute.');
+      publicAttempts.push(nowMs);
+      if (!cleanPublicName(p.name, 16)) throw new ChatsError('NAME_REJECTED', 'Pseudo refusé en partie publique : pas de lien ni d\'insulte, 2 à 16 caractères.');
+      const prev = socket.data;
+      if (prev.code && prev.playerId) { service.leave(prev.code, prev.playerId); socket.leave(prev.code); socket.data = {}; }
+      const { room, player, created } = service.joinPublic(p.name, socket.id, p.code || null);
+      bind(room.code, player.id);
+      broadcast(room);
+      if (room.phase === 'playing') ensureLoop(room);
+      return { code: room.code, playerId: player.id, token: player.token, public: true, created };
     });
     on('room:join', (p) => {
       const { room, player, rejoined } = service.joinRoom(p.code, p.name, p.token, socket.id);
@@ -122,7 +147,7 @@ function registerChatsApi({ io, service, logger }) {
     });
   });
 
-  return { broadcast };
+  return { broadcast, handleChange, onlineCount: () => nsp.sockets.size };
 }
 
 module.exports = { registerChatsApi };

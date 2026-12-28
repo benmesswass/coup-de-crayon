@@ -32,7 +32,10 @@
   <label class="field">Ton pseudo
     <input id="name" maxlength="16" autocomplete="nickname" placeholder="Ex : Wassim">
   </label>
-  <button id="btn-create" class="btn primary big">Créer une partie</button>
+  <button id="btn-public" class="btn public big">▶ Partie publique</button>
+  <p class="hint">On te place automatiquement avec d'autres joueurs en ligne. Bots de remplissage : démarrage rapide, même seul après une courte attente.</p>
+  <div id="public-box" class="public-box"><p class="hint" id="public-presence">Recherche de joueurs en ligne…</p><div id="public-rooms"></div></div>
+  <button id="btn-create" class="btn primary big">Créer une partie privée</button>
   <div class="join-row">
     <input id="join-code" maxlength="4" placeholder="CODE" autocapitalize="characters" aria-label="Code de la partie">
     <button id="btn-join" class="btn">Rejoindre</button>
@@ -42,10 +45,10 @@
 </main>
 
 <main id="screen-lobby" class="screen hidden">
-  <h2>Salon <span id="lobby-code" class="code"></span></h2>
-  <p class="hint">Envoie le lien à tes amis, ou fais-leur scanner le QR code.</p>
+  <h2><span id="lobby-title">Salon</span> <span id="lobby-code" class="code"></span></h2>
+  <p class="hint" id="lobby-invite-hint">Envoie le lien à tes amis, ou fais-leur scanner le QR code.</p>
   <div id="qr" class="qr" aria-label="QR code d'invitation"></div>
-  <div class="share-row">
+  <div class="share-row" id="lobby-share">
     <a id="share-whatsapp" class="btn whatsapp" target="_blank" rel="noopener">Inviter sur WhatsApp</a>
     <button id="btn-copy" class="btn">Copier le lien</button>
   </div>
