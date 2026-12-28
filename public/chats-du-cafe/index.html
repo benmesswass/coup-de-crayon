@@ -3,29 +3,30 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
-<title>Chats du café — Trouve les voleurs de poissons | Le Salon des Jeux</title>
-<meta name="description" content="25 chats identiques dans un café, 1 ou 2 voleurs de poissons cachés parmi eux. Jeu multijoueur gratuit entre amis sur téléphone, sans inscription.">
-<meta name="theme-color" content="#0e5a5a">
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='18' r='11' fill='%23f59e42'/%3E%3Cpath d='M7 12 L5 4 L13 8 Z M25 12 L27 4 L19 8 Z' fill='%23f59e42'/%3E%3Ccircle cx='12' cy='17' r='1.8' fill='%23222'/%3E%3Ccircle cx='20' cy='17' r='1.8' fill='%23222'/%3E%3C/svg%3E">
+<title>Chats du café 3D — Agents secrets sur le toit | Le Salon des Jeux</title>
+<meta name="description" content="25 chats identiques sur un toit, des agents secrets cachés parmi eux. Vise au revolver, zoom lunette, mais une fausse cible te révèle. Multijoueur gratuit entre amis.">
+<meta name="theme-color" content="#1b2a4a">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='18' r='11' fill='%23f59e42'/%3E%3Cpath d='M7 12 L5 4 L13 8 Z M25 12 L27 4 L19 8 Z' fill='%23f59e42'/%3E%3C/svg%3E">
 <link rel="stylesheet" href="/chats-du-cafe/style.css">
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js"}}</script>
 </head>
 <body>
-<header class="topbar">
+<header class="topbar" id="topbar">
   <a class="brand" href="https://salondesjeux.onrender.com/?utm_source=chats-du-cafe&amp;utm_medium=app&amp;utm_campaign=retour-hub">🐾 Le Salon des Jeux</a>
-  <span class="game-name">Chats du café</span>
+  <span class="game-name">Chats du café 3D</span>
 </header>
 
 <main id="screen-home" class="screen">
   <div class="hero">
-    <div class="hero-cats" aria-hidden="true">🐱🐱🐱🐟🐱</div>
+    <div class="hero-cats" aria-hidden="true">🐱🔫🐱🐟🐱</div>
     <h1>Chats du café</h1>
-    <p class="tagline">25 chats identiques. 1 ou 2 voleurs de poissons cachés parmi eux.<br>
-    Tout le monde bouge, mange, dort… <strong>qui bouge comme un humain ?</strong></p>
+    <p class="tagline">25 chats identiques sur un toit. Des <strong>agents secrets</strong> cachés parmi eux.<br>
+    Tout le monde erre, mange, dort, fuit… <strong>qui bouge comme un humain ?</strong></p>
     <ul class="rules">
-      <li>🐟 <strong>Voleurs :</strong> volez 5 poissons dorés (2 s immobile près du poisson).</li>
-      <li>🕵️ <strong>Gardiens :</strong> accusez le bon chat. Fausse accusation = chat fantôme 👻</li>
-      <li>🥛 Tout le monde a faim : passez aux gamelles, sinon vous miaulez tout seul.</li>
-      <li>🔴 Quand le laser arrive, tout le monde court. Sauf le suspect…</li>
+      <li>🕶️ <strong>Agents secrets :</strong> volez 5 poissons dorés sans vous faire repérer.</li>
+      <li>🔫 <strong>Chasseurs :</strong> visez au revolver, zoom lunette. Fausse cible = vous êtes révélé et éliminé.</li>
+      <li>🥛 Tout le monde a faim : gamelles = faim + balles rechargées.</li>
+      <li>🔴 Laser = tout le monde court. Sauf le suspect…</li>
     </ul>
   </div>
   <label class="field">Ton pseudo
@@ -36,7 +37,7 @@
     <input id="join-code" maxlength="4" placeholder="CODE" autocapitalize="characters" aria-label="Code de la partie">
     <button id="btn-join" class="btn">Rejoindre</button>
   </div>
-  <p class="hint">4 à 8 joueurs · bots de remplissage pour tester en solo · 90 secondes par manche · gratuit, sans inscription</p>
+  <p class="hint">4 à 8 joueurs · bots pour tester en solo · 90 secondes · gratuit, sans inscription</p>
   <p id="home-error" class="error" role="alert"></p>
 </main>
 
@@ -56,27 +57,35 @@
 </main>
 
 <main id="screen-game" class="screen hidden game-screen">
+  <div id="gl"></div>
   <div class="hud">
     <span id="hud-role" class="pill role"></span>
     <span id="hud-timer" class="pill">⏱ 1:30</span>
     <span id="hud-fish" class="pill">🐟 0/5</span>
-    <span id="hud-hunger" class="pill" title="Faim">🥛 <span class="bar"><span id="hunger-fill"></span></span></span>
   </div>
   <div id="banner" class="banner hidden"></div>
-  <div class="canvas-wrap">
-    <canvas id="game" width="900" height="1200"></canvas>
-    <div id="steal-bar" class="steal hidden"><span id="steal-fill"></span></div>
+  <div id="crosshair" aria-hidden="true"><span></span></div>
+  <div id="scope" class="hidden" aria-hidden="true"></div>
+  <div id="target-label" class="hidden">Chat suspect ?</div>
+  <div id="steal-bar" class="steal hidden"><span id="steal-fill"></span></div>
+  <div class="inventory" aria-label="Inventaire">
+    <div class="slot active"><span class="slot-icon">🔫</span><small id="inv-ammo">3 balles</small></div>
+    <div class="slot"><span class="slot-icon">🐟</span><small id="inv-fish">0/5</small></div>
+    <div class="slot"><span class="slot-icon">🥛</span><small id="inv-hunger">100%</small></div>
+    <div class="slot"><span class="slot-icon">🐾</span><small id="inv-role">Chat</small></div>
   </div>
   <div class="controls">
     <div id="joystick" aria-label="Joystick"><div id="stick"></div></div>
     <div class="buttons">
+      <button id="btn-aim" class="btn round aim">🎯<small>Viser</small></button>
+      <button id="btn-shoot" class="btn round shoot">🔫<small>Tirer</small></button>
+      <button data-action="manger" class="btn round">🥛<small>Manger</small></button>
+      <button data-action="sauter" class="btn round">⬆️<small>Sauter</small></button>
       <button data-action="miaou" class="btn round">💬<small>Miaou</small></button>
       <button data-action="dormir" class="btn round">💤<small>Dormir</small></button>
-      <button data-action="manger" class="btn round">🥛<small>Manger</small></button>
-      <button id="btn-accuse" class="btn round accuse">⚖️<small>Accuser</small></button>
     </div>
   </div>
-  <p class="hint controls-hint">Joystick ou flèches/ZQSD pour bouger · touche un chat proche puis Accuser · voleur : reste près d'un poisson sans bouger</p>
+  <p class="hint controls-hint">Glisse à droite pour la caméra · vise un chat au centre puis Tire · ZQSD + souris, E manger, Espace sauter, clic droit zoom</p>
 </main>
 
 <main id="screen-end" class="screen hidden">
@@ -93,10 +102,10 @@
   </div>
 </main>
 
-<footer class="hub-footer"><a href="https://salondesjeux.onrender.com/?utm_source=chats-du-cafe&amp;utm_medium=app&amp;utm_campaign=retour-hub">Tous nos jeux</a></footer>
+<footer class="hub-footer" id="hub-footer"><a href="https://salondesjeux.onrender.com/?utm_source=chats-du-cafe&amp;utm_medium=app&amp;utm_campaign=retour-hub">Tous nos jeux</a></footer>
 <div id="toast" class="toast hidden"></div>
 <script src="/socket.io/socket.io.js"></script>
 <script src="/qrcode.js"></script>
-<script src="/chats-du-cafe/app.js"></script>
+<script type="module" src="/chats-du-cafe/app.js"></script>
 </body>
 </html>

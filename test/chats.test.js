@@ -119,3 +119,43 @@ test('client : enterRoom re-rend l\u2019état reçu avant l\u2019ack (bouton hô
   assert.match(app, /function enterRoom\(res\) \{[\s\S]*?myId = res\.playerId;[\s\S]*?if \(state && state\.code === res\.code\) renderCurrent\(\);/);
   assert.match(app, /function renderCurrent\(\) \{[\s\S]*?renderLobby\(\);/);
 });
+
+test('tir juste : agent secret éliminé et révélé, balle consommée', () => {
+  const { svc, room } = soloGame();
+  const thief = [...room.players.values()].find((p) => p.role === 'thief');
+  const guardian = [...room.players.values()].find((p) => p.role === 'guardian');
+  const gCat = room.cats.find((c) => c.id === guardian.catId);
+  const tCat = room.cats.find((c) => c.id === thief.catId);
+  gCat.x = tCat.x + 220; gCat.y = tCat.y;
+  svc.shoot(room.code, guardian.id, tCat.id);
+  assert.equal(thief.caught, true);
+  assert.equal(tCat.revealed, thief.name);
+  assert.equal(guardian.ammo, 2);
+  assert.equal(room.winner, 'guardians');
+  assert.ok(room.lastShot);
+});
+
+test('tir fausse cible PNJ : tireur révélé, éliminé, PNJ fuient', () => {
+  const { svc, room } = soloGame();
+  const guardian = [...room.players.values()].find((p) => p.role === 'guardian');
+  const gCat = room.cats.find((c) => c.id === guardian.catId);
+  const npc = room.cats.find((c) => c.kind === 'npc');
+  gCat.x = npc.x + 180; gCat.y = npc.y;
+  svc.shoot(room.code, guardian.id, npc.id);
+  assert.equal(guardian.ghost, true);
+  assert.equal(gCat.revealed, guardian.name);
+  assert.ok(room.cats.some((c) => c.fleeT > 0));
+});
+
+test('tir trop loin refusé, saut et vue 3D (ammo/jumpT)', () => {
+  const { svc, room, player } = soloGame();
+  const guardian = [...room.players.values()].find((p) => p.role === 'guardian');
+  const gCat = room.cats.find((c) => c.id === guardian.catId);
+  const npc = room.cats.find((c) => c.kind === 'npc');
+  gCat.x = 60; gCat.y = 1140; npc.x = 840; npc.y = 240;
+  assert.throws(() => svc.shoot(room.code, guardian.id, npc.id), /Trop loin/);
+  svc.doAction(room.code, player.id, 'sauter');
+  const view = svc.viewFor(room, player.id);
+  assert.equal(view.me.ammo, 3);
+  assert.ok(view.cats.find((c) => c.mine).jumpT > 0);
+});

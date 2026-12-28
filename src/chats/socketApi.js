@@ -100,6 +100,10 @@ function registerChatsApi({ io, service, logger }) {
       const room = service.doAction(...session(), String(p.action || ''));
       broadcast(room);
     });
+    on('shoot', (p) => {
+      const room = service.shoot(...session(), String(p.catId || ''));
+      broadcast(room);
+    });
     on('accuse', (p) => {
       const room = service.accuse(...session(), String(p.catId || ''));
       broadcast(room);

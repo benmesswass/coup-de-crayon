@@ -60,7 +60,7 @@ function createChatsService({ rng = Math.random, now = () => Date.now(), config 
     return {
       id: id('p'), name, token: id('t'), socketId: socketId || null,
       connected: !bot, bot, role: null, catId: null, hunger: 100,
-      accuseCharges: 1, ghost: false, caught: false, input: { x: 0, y: 0 },
+      accuseCharges: 1, ammo: 3, shootCd: 0, ghost: false, caught: false, input: { x: 0, y: 0 },
       stealT: 0, action: null, actionT: 0, miaouT: 0, botThinkT: rand(0.5, 2),
     };
   }
@@ -133,7 +133,7 @@ function createChatsService({ rng = Math.random, now = () => Date.now(), config 
       id: id('c'), kind, playerId: playerId || null, x: s.x, y: s.y,
       vx: 0, vy: 0, dir: rand(0, Math.PI * 2), state: 'wander',
       stateT: rand(1, 4), tx: s.x, ty: s.y, action: null, actionT: 0,
-      ghost: false, revealed: null, speedSeed: rand(0.85, 1.1),
+      ghost: false, revealed: null, speedSeed: rand(0.85, 1.1), jumpT: 0, fleeT: 0, fleeX: 0, fleeY: 0,
     };
   }
 
@@ -157,7 +157,7 @@ function createChatsService({ rng = Math.random, now = () => Date.now(), config 
     const shuffled = [...players].sort(() => rng() - 0.5);
     const thiefCount = players.length >= 6 ? 2 : 1;
     players.forEach((p) => {
-      p.role = 'guardian'; p.hunger = 100; p.accuseCharges = 1;
+      p.role = 'guardian'; p.hunger = 100; p.accuseCharges = 1; p.ammo = 3; p.shootCd = 0;
       p.ghost = false; p.caught = false; p.stealT = 0; p.action = null;
       p.input = { x: 0, y: 0 };
     });
@@ -175,7 +175,7 @@ function createChatsService({ rng = Math.random, now = () => Date.now(), config 
     room.stolen = 0; room.timeLeft = cfg.durationSec; room.elapsed = 0;
     room.laser = null; room.laserAt = [25, 60]; room.moments = [];
     room.winner = null; room.phase = 'playing';
-    room.banner = 'Trouve les voleurs de poissons !'; room.bannerT = 4;
+    room.banner = 'Agents secrets parmi les chats : vise, mais ne tire pas sur un innocent !'; room.bannerT = 4;
     room.lastActivity = now();
     return room;
   }
@@ -218,6 +218,8 @@ function createChatsService({ rng = Math.random, now = () => Date.now(), config 
       }
     } else if (action === 'dormir' && !p.ghost) {
       cat.action = 'dormir'; cat.actionT = 3; p.action = 'dormir'; p.actionT = 3;
+    } else if (action === 'sauter' && !p.ghost) {
+      cat.jumpT = 0.55; cat.action = 'sauter'; cat.actionT = 0.55;
     } else if (action === 'manger' && !p.ghost) {
       const bowl = BOWLS.find((b) => dist(cat, b) < 95);
       if (bowl) { cat.action = 'manger'; cat.actionT = 2; p.action = 'manger'; p.actionT = 2; }
@@ -254,6 +256,47 @@ function createChatsService({ rng = Math.random, now = () => Date.now(), config 
       addMoment(room, 'accuse-ko', `${p.name} a accusé le mauvais chat`, target.x, target.y);
       checkEnd(room);
     }
+    return room;
+  }
+
+
+  function shoot(code, playerId, catId) {
+    const room = getRoom(code);
+    const p = playerOf(room, playerId);
+    if (room.phase !== 'playing') throw new ChatsError('NOT_PLAYING', 'La partie est terminée.');
+    if (p.ghost || p.caught) throw new ChatsError('CANNOT_SHOOT', 'Tu es hors jeu.');
+    if (p.shootCd > 0) throw new ChatsError('COOLDOWN', 'Revolver en train de se réarmer…');
+    if (p.ammo < 1) throw new ChatsError('NO_AMMO', 'Plus de balles : va manger à une gamelle.');
+    const myCat = catOf(room, p);
+    const target = room.cats.find((c) => c.id === catId);
+    if (!target || target.id === myCat.id || target.ghost) throw new ChatsError('NO_TARGET', 'Vise un chat dans le viseur.');
+    if (dist(myCat, target) > 520) throw new ChatsError('TOO_FAR', 'Trop loin : rapproche-toi ou zoome.');
+    p.ammo -= 1; p.shootCd = 1.2; myCat.dir = Math.atan2(target.y - myCat.y, target.x - myCat.x);
+    // Coup de feu : les chats proches fuient.
+    for (const c of room.cats) {
+      if (c.id !== myCat.id && dist(c, target) < 260) {
+        c.fleeT = rand(0.8, 1.6); c.fleeX = c.x + (c.x - target.x) * 1.6 + rand(-80, 80);
+        c.fleeY = c.y + (c.y - target.y) * 1.6 + rand(-80, 80); c.action = null; c.actionT = 0;
+      }
+    }
+    const targetPlayer = target.playerId ? room.players.get(target.playerId) : null;
+    room.lastShot = { x: myCat.x, y: myCat.y, tx: target.x, ty: target.y, t: room.elapsed, shooter: p.name };
+    if (targetPlayer && targetPlayer.role === 'thief' && !targetPlayer.caught && p.role === 'guardian') {
+      targetPlayer.caught = true; targetPlayer.ghost = true; target.ghost = true; target.revealed = targetPlayer.name;
+      room.banner = `Agent secret éliminé ! C'était ${targetPlayer.name} !`; room.bannerT = 4;
+      addMoment(room, 'shoot-ok', `${p.name} a éliminé l'agent ${targetPlayer.name}`, target.x, target.y);
+    } else if (targetPlayer && targetPlayer.role === 'guardian' && p.role === 'thief') {
+      targetPlayer.ghost = true; target.ghost = true; target.revealed = targetPlayer.name; myCat.revealed = p.name;
+      room.banner = `Coup de feu ! ${p.name} s'est révélé en éliminant ${targetPlayer.name} !`; room.bannerT = 4;
+      addMoment(room, 'shoot-agent', `${p.name} (agent) a tiré sur ${targetPlayer.name}`, target.x, target.y);
+    } else {
+      // Fausse cible (PNJ ou allié) : le tireur est révélé et hors jeu.
+      p.ghost = true; myCat.ghost = true; myCat.revealed = p.name;
+      const who = targetPlayer ? `c'était ${targetPlayer.name}, un allié` : "c'était un vrai chat du toit";
+      room.banner = `Fausse cible ! ${p.name} est révélé et éliminé (${who}).`; room.bannerT = 4;
+      addMoment(room, 'shoot-ko', `${p.name} a tiré sur le mauvais chat`, target.x, target.y);
+    }
+    checkEnd(room);
     return room;
   }
 
@@ -301,6 +344,8 @@ function createChatsService({ rng = Math.random, now = () => Date.now(), config 
   }
 
   function npcThink(room, cat, dt) {
+    if (cat.jumpT > 0) cat.jumpT -= dt;
+    if (cat.fleeT > 0) { cat.fleeT -= dt; moveToward(cat, cat.fleeX, cat.fleeY, 300 * cat.speedSeed, dt); return; }
     if (cat.actionT > 0) { cat.actionT -= dt; if (cat.actionT <= 0) cat.action = null; }
     if (room.laser) {
       moveToward(cat, room.laser.x + rand(-30, 30), room.laser.y + rand(-30, 30), 235 * cat.speedSeed, dt);
@@ -356,8 +401,8 @@ function createChatsService({ rng = Math.random, now = () => Date.now(), config 
       for (const other of room.players.values()) {
         if (other.role === 'thief' && !other.caught && other.stealT > 0.7) {
           const oc = catOf(room, other);
-          if (oc && dist(cat, oc) < 170 && rng() < dt * 0.8) {
-            try { accuse(room.code, p.id, oc.id); } catch { /* charge épuisée */ }
+          if (oc && dist(cat, oc) < 420 && rng() < dt * 0.8) {
+            try { shoot(room.code, p.id, oc.id); } catch { /* pas de balle */ }
           }
         }
       }
@@ -415,14 +460,17 @@ function createChatsService({ rng = Math.random, now = () => Date.now(), config 
         p.actionT -= dt;
         if (p.action === 'manger' && p.actionT <= 0) {
           p.hunger = 100;
-          if (p.role === 'guardian') p.accuseCharges = Math.max(p.accuseCharges, 1);
+          p.ammo = 3; if (p.role === 'guardian') p.accuseCharges = Math.max(p.accuseCharges, 1);
         }
         if (p.actionT <= 0) { p.action = null; if (cat.actionT <= 0) cat.action = null; }
       }
       if (cat.actionT > 0 && p.bot) { /* géré dans botThink */ }
       else if (cat.actionT > 0) { cat.actionT -= dt; if (cat.actionT <= 0 && !p.action) cat.action = null; }
 
-      if (p.bot) { botThink(room, p, cat, dt); }
+      if (p.shootCd > 0) p.shootCd -= dt;
+      if (cat.jumpT > 0) cat.jumpT -= dt;
+      if (cat.fleeT > 0 && p.bot) { cat.fleeT -= dt; moveToward(cat, cat.fleeX, cat.fleeY, 300, dt); }
+      else if (p.bot) { botThink(room, p, cat, dt); }
       else {
         const busy = p.action === 'dormir' || p.action === 'manger';
         const speed = 175 * (p.hunger < 20 && !p.ghost ? 0.55 : 1) * (busy ? 0 : 1);
@@ -466,12 +514,12 @@ function createChatsService({ rng = Math.random, now = () => Date.now(), config 
       me: me ? {
         id: me.id, name: me.name, role: me.role, catId: me.catId,
         hunger: Math.round(me.hunger), accuseCharges: me.accuseCharges,
-        ghost: me.ghost, stealT: me.stealT,
+        ghost: me.ghost, stealT: me.stealT, ammo: me.ammo, shootCd: Math.max(0, me.shootCd),
         stealNeed: room.laser ? cfg.laserStealSec : cfg.stealSec,
       } : null,
       cats: room.cats.map((c) => ({
         id: c.id, x: Math.round(c.x), y: Math.round(c.y), dir: c.dir,
-        action: c.action, ghost: c.ghost, revealed: c.revealed,
+        action: c.action, ghost: c.ghost, revealed: c.revealed, jumpT: Math.max(0, c.jumpT || 0), fleeing: (c.fleeT || 0) > 0, vx: Math.round(c.vx || 0), vy: Math.round(c.vy || 0),
         mine: me && c.id === me.catId,
       })),
       fish: room.fish.map((f) => ({ id: f.id, x: f.x, y: f.y, available: f.available })),
@@ -479,7 +527,7 @@ function createChatsService({ rng = Math.random, now = () => Date.now(), config 
       stolen: room.stolen, fishGoal: cfg.fishGoal,
       timeLeft: Math.ceil(room.timeLeft), laser: room.laser
         ? { x: Math.round(room.laser.x), y: Math.round(room.laser.y) } : null,
-      banner: room.banner, winner: room.winner,
+      banner: room.banner, winner: room.winner, lastShot: room.lastShot || null,
       moments: ended ? room.moments : room.moments.filter((m) => m.type !== 'steal'),
     };
   }
@@ -509,7 +557,7 @@ function createChatsService({ rng = Math.random, now = () => Date.now(), config 
 
   return {
     createRoom, joinRoom, getRoom, setBots, startGame, resetToLobby,
-    setInput, doAction, accuse, tickRoom, viewFor, disconnect, leave, sweep,
+    setInput, doAction, accuse, shoot, tickRoom, viewFor, disconnect, leave, sweep,
     stats: () => ({ chatsRooms: rooms.size }),
     _rooms: rooms,
   };
