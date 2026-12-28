@@ -289,5 +289,37 @@ test('écran bleu persistant : pipeline pré-qualité restauré, aucun flou CSS,
   // Overlay debug ?debug=1 + cache-busting neuf.
   assert.match(app, /get\('debug'\) === '1'/);
   assert.match(html, /id="debug"/);
-  assert.match(html, /qualite1-bisect1/);
+  assert.match(html, /ellipse-fix/);
+});
+
+test('canvas 2D : ellipse 7 args obligatoires, audit arité des autres API', () => {
+  const app = fs.readFileSync(path.join(__dirname, '..', 'public', 'chats-du-cafe', 'app.js'), 'utf8');
+  // Compte les arguments de premier niveau de chaque appel .methode(...).
+  const arities = (name) => {
+    const out = []; const re = new RegExp('\\.' + name + '\\(', 'g'); let m;
+    while ((m = re.exec(app))) {
+      let i = m.index + m[0].length, depth = 1, commas = 0, quote = null;
+      for (; i < app.length && depth > 0; i++) {
+        const c = app[i];
+        if (quote) { if (c === quote && app[i - 1] !== '\\') quote = null; continue; }
+        if (c === "'" || c === '"' || c === '`') quote = c;
+        else if (c === '(') depth++;
+        else if (c === ')') depth--;
+        else if (c === ',' && depth === 1) commas++;
+      }
+      out.push(commas + 1);
+    }
+    return out;
+  };
+  // Cause écran bleu : ellipse(x,y,rx,ry,rotation,start,end) exige 7 args.
+  const ell = arities('ellipse');
+  assert.ok(ell.length >= 2, 'appels ellipse présents');
+  assert.ok(ell.every(n => n === 7), `ellipse arités ${ell} (7 requis)`);
+  // Audit autres API canvas utilisées : arités valides.
+  const ranges = { arc: [5, 6], bezierCurveTo: [6, 6], roundRect: [4, 5],
+    createLinearGradient: [4, 4], fillRect: [4, 4], strokeRect: [4, 4],
+    fillText: [3, 4], translate: [2, 2], rotate: [1, 1] };
+  for (const [name, [lo, hi]] of Object.entries(ranges)) {
+    for (const n of arities(name)) assert.ok(n >= lo && n <= hi, `${name} arité ${n} hors ${lo}-${hi}`);
+  }
 });

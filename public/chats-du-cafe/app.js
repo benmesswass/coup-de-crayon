@@ -89,7 +89,7 @@ function proceduralTextures(){
  const metal=canvasTex(256,256,(g,w,h)=>{g.fillStyle='#93a3b1';g.fillRect(0,0,w,h);for(let x=0;x<w;x+=64){g.strokeStyle='rgba(45,58,70,.55)';g.lineWidth=3;g.strokeRect(x+2,2,60,h-4);g.fillStyle='rgba(255,255,255,.18)';g.fillRect(x+5,0,8,h);}for(let i=0;i<28;i++){g.fillStyle='rgba(120,70,35,.22)';g.beginPath();g.arc(Math.random()*w,Math.random()*h,rnd(3,15),0,7);g.fill();}grain(g,w,h,1000,['#d7e2ea','#5d6d7a'],.18);});
  const concrete=canvasTex(256,256,(g,w,h)=>{g.fillStyle='#b8b0a1';g.fillRect(0,0,w,h);grain(g,w,h,2600,['#d8d0bf','#8f887b','#6f6a5f'],.25);for(let i=0;i<16;i++){g.strokeStyle='rgba(90,84,72,.35)';g.beginPath();g.moveTo(Math.random()*w,0);g.lineTo(Math.random()*w,h);g.stroke();}});
  const brick=canvasTex(256,256,(g,w,h)=>{g.fillStyle='#d9c7ae';g.fillRect(0,0,w,h);for(let y=0;y<h;y+=28)for(let x=-30;x<w;x+=62){g.fillStyle=(x+y)%3?'#b96f4e':'#c47d58';g.fillRect(x+(y%56?31:0),y+2,58,24);}grain(g,w,h,900,['#7c4630','#f0dcc0'],.2);},3,1);
- const leaf=canvasTex(128,128,(g,w,h)=>{g.fillStyle='#4e9b47';g.fillRect(0,0,w,h);for(let i=0;i<220;i++){g.fillStyle=['#65b85a','#397a35','#8fd07a'][i%3];g.save();g.translate(Math.random()*w,Math.random()*h);g.rotate(Math.random()*6);g.beginPath();g.ellipse(0,0,7,3,0,7);g.fill();g.restore();}});
+ const leaf=canvasTex(128,128,(g,w,h)=>{g.fillStyle='#4e9b47';g.fillRect(0,0,w,h);for(let i=0;i<220;i++){g.fillStyle=['#65b85a','#397a35','#8fd07a'][i%3];g.save();g.translate(Math.random()*w,Math.random()*h);g.rotate(Math.random()*6);g.beginPath();g.ellipse(0,0,7,3,0,0,7);g.fill();g.restore();}});
  return {fur,wood,metal,concrete,brick,leaf};
 }
 function mats() {
