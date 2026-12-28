@@ -97,8 +97,10 @@ function registerChatsApi({ io, service, logger }) {
     });
     on('input', (p) => { service.setInput(...session(), Number(p.x) || 0, Number(p.y) || 0); });
     on('action', (p) => {
-      const room = service.doAction(...session(), String(p.action || ''));
+      const [code, id] = session();
+      const room = service.doAction(code, id, String(p.action || ''));
       broadcast(room);
+      return { feedback: room.players.get(id)?.feedback || null };
     });
     on('shoot', (p) => {
       const room = service.shoot(...session(), String(p.catId || ''));

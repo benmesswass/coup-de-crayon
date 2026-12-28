@@ -66,6 +66,7 @@ let renderer, scene, camera, clock, glReady = false;
 const catMeshes = new Map(); // id -> {group, legs, tail, head, gun, nameSprite, tx,tz,dir,action,ghost}
 const fishMeshes = new Map();
 let laserMesh, tracer, tracerT = 0, lastShotKey = '';
+const bowlMeshes = [];
 let camYaw = 0, camPitch = 0.42;
 const MAT = {};
 function mats() {
@@ -159,7 +160,7 @@ function buildEnvironment() {
   // gamelles
   for (const b of (state?.bowls || [])) {
     const bowl = new THREE.Mesh(new THREE.CylinderGeometry(2.5, 1.7, 1.1, 14), m.teal);
-    bowl.position.set(W2X(b.x), 0.55, W2Z(b.y)); bowl.castShadow = true; scene.add(bowl);
+    bowl.position.set(W2X(b.x), 0.55, W2Z(b.y)); bowl.castShadow = true; scene.add(bowl); bowlMeshes.push(bowl);
     const milk = new THREE.Mesh(new THREE.CylinderGeometry(2.15, 2.15, 0.25, 14), m.white);
     milk.position.set(W2X(b.x), 1.12, W2Z(b.y)); scene.add(milk);
   }
@@ -306,8 +307,8 @@ function sendInput() {
 setInterval(sendInput, 80);
 addEventListener('keydown', (e) => {
   keys[e.key.length === 1 ? e.key.toLowerCase() : e.key] = true;
-  if (e.key === ' ') { e.preventDefault(); emit('action', { action: 'sauter' }); }
-  if (e.key.toLowerCase() === 'e') emit('action', { action: 'manger' });
+  if (e.key === ' ') { e.preventDefault(); doClientAction('sauter'); }
+  if (e.key.toLowerCase() === 'e') doClientAction('manger');
   if (e.key.toLowerCase() === 'f') shoot();
 });
 addEventListener('keyup', (e) => { keys[e.key.length === 1 ? e.key.toLowerCase() : e.key] = false; });
@@ -350,7 +351,12 @@ function setAim(on) {
   $('#btn-aim').classList.toggle('on', on);
 }
 $('#btn-aim').addEventListener('click', () => { aimToggle = !aimToggle; setAim(aimToggle); });
-document.querySelectorAll('[data-action]').forEach((b) => b.addEventListener('click', () => emit('action', { action: b.dataset.action })));
+async function doClientAction(action) {
+  if (action === 'sauter') { const mine = [...catMeshes.values()].find((c) => c.mine); if (mine) mine.jumpAnim = 0.8; }
+  const res = await emit('action', { action });
+  if (res?.feedback) toast(res.feedback);
+}
+document.querySelectorAll('[data-action]').forEach((b) => b.addEventListener('click', () => doClientAction(b.dataset.action)));
 $('#btn-shoot').addEventListener('click', shoot);
 
 let audioCtx = null;
@@ -384,13 +390,14 @@ function syncMeshes() {
     let rec = catMeshes.get(c.id);
     if (!rec) {
       const made = makeCat();
-      rec = { ...made, tx: W2X(c.x), tz: W2Z(c.y), dir: c.dir, action: null, ghost: false, mine: c.mine, phase: Math.random() * 9, speed: 0, gunFlashT: 0 };
+      rec = { ...made, tx: W2X(c.x), tz: W2Z(c.y), dir: c.dir, action: null, ghost: false, mine: c.mine, phase: Math.random() * 9, speed: 0, gunFlashT: 0, jumpAnim: 0 };
       rec.group.position.set(rec.tx, 0, rec.tz);
       rec.hit.userData.catId = c.id;
       scene.add(rec.group); catMeshes.set(c.id, rec);
     }
     rec.tx = W2X(c.x); rec.tz = W2Z(c.y); rec.dir = c.dir; rec.action = c.action;
     rec.ghost = c.ghost; rec.mine = c.mine; rec.jumpT = c.jumpT; rec.fleeing = c.fleeing;
+    if ((c.jumpT || 0) > (rec.jumpAnim || 0) + 0.05) rec.jumpAnim = c.jumpT;
     rec.group.traverse((o) => { if (o.isMesh && o.material && o.name !== 'hit') { o.material = o.material; } });
     rec.body.material = c.ghost ? ghostMat() : mats().cat;
     if (c.revealed && !rec.nameSprite) { rec.nameSprite = nameSprite(c.revealed); rec.group.add(rec.nameSprite); }
@@ -459,7 +466,13 @@ function frame() {
     rec.legs[0].rotation.z = swing; rec.legs[3].rotation.z = swing;
     rec.legs[1].rotation.z = -swing; rec.legs[2].rotation.z = -swing;
     let bob = Math.abs(Math.sin(t * freq + rec.phase)) * 0.22 * run;
-    if (rec.jumpT > 0) bob += Math.sin((0.55 - rec.jumpT) / 0.55 * Math.PI) * 2.1;
+    if (rec.jumpAnim > 0) {
+      rec.jumpAnim = Math.max(0, rec.jumpAnim - dt);
+      const jp = 1 - rec.jumpAnim / 0.8;
+      bob += Math.sin(jp * Math.PI) * 3.4;
+      rec.group.rotation.x = Math.sin(jp * Math.PI) * -0.28;
+      rec.legs.forEach((l) => { l.rotation.z = 0.55; });
+    } else rec.group.rotation.x = 0;
     if (rec.action === 'dormir') { rec.group.scale.y = 0.72; rec.head.rotation.z = -0.35; }
     else {
       rec.group.scale.y = 1;
@@ -474,6 +487,7 @@ function frame() {
     rec.gun.visible = (rec.mine && (aiming || rec.gunFlashT > 0)) || rec.gunFlashT > 0;
     if (rec.mine && aiming) rec.gun.rotation.z = -camPitch + 0.35;
   }
+  bowlMeshes.forEach((b, i) => { const s2 = 1 + Math.sin(t * 3.2 + i) * 0.07; b.scale.set(s2, 1, s2); });
   for (const g of fishMeshes.values()) { g.rotation.y = t * 1.6; g.position.y = 3.4 + Math.sin(t * 2.6) * 0.35; }
   if (laserMesh?.visible) { const s = 1 + Math.sin(t * 18) * 0.35; laserMesh.scale.setScalar(s); }
   if (tracerT > 0) { tracerT -= dt; if (tracerT <= 0) tracer.visible = false; }
@@ -485,16 +499,20 @@ function frame() {
   // caméra troisième personne derrière mon chat
   const mine = [...catMeshes.values()].find((c) => c.mine);
   const focus = mine ? mine.group.position : new THREE.Vector3(0, 1.5, 0);
-  const distCam = aiming ? 7.5 : 15.5;
+  const distCam = aiming ? 11 : 15.5;
   const fx = Math.sin(camYaw), fz = Math.cos(camYaw);
+  const shoulder = aiming ? 2.4 : 0;
   const camTarget = new THREE.Vector3(
-    focus.x - fx * Math.cos(camPitch) * distCam,
-    focus.y + 2.2 + Math.sin(camPitch) * distCam,
-    focus.z - fz * Math.cos(camPitch) * distCam,
+    focus.x - fx * Math.cos(camPitch) * distCam + fz * shoulder,
+    Math.max(3, focus.y + 2.2 + Math.sin(camPitch) * distCam),
+    focus.z - fz * Math.cos(camPitch) * distCam - fx * shoulder,
   );
+  camTarget.x = THREE.MathUtils.clamp(camTarget.x, -58, 58);
+  camTarget.z = THREE.MathUtils.clamp(camTarget.z, -73, 73);
   camera.position.lerp(camTarget, 1 - Math.pow(0.0001, dt));
+  camera.position.y = Math.max(2.6, camera.position.y);
   camera.lookAt(focus.x + fx * 9, focus.y + 1.7 - camPitch * 3.2, focus.z + fz * 9);
-  const targetFov = aiming ? 34 : 62;
+  const targetFov = aiming ? 42 : 62;
   if (Math.abs(camera.fov - targetFov) > 0.2) { camera.fov = THREE.MathUtils.lerp(camera.fov, targetFov, dt * 9); camera.updateProjectionMatrix(); }
   updateTarget();
   renderer.render(scene, camera);

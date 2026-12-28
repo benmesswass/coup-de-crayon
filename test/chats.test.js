@@ -159,3 +159,27 @@ test('tir trop loin refusé, saut et vue 3D (ammo/jumpT)', () => {
   assert.equal(view.me.ammo, 3);
   assert.ok(view.cats.find((c) => c.mine).jumpT > 0);
 });
+
+test('manger loin d’une gamelle : feedback clair, faim non rechargée ; près : faim remonte pendant le repas', () => {
+  const { svc, room, player } = soloGame();
+  const cat = room.cats.find((c) => c.id === player.catId);
+  player.hunger = 40; player.ammo = 0;
+  cat.x = 450; cat.y = 450; // loin des gamelles (120,620) etc.
+  svc.doAction(room.code, player.id, 'manger');
+  assert.match(player.feedback, /gamelle turquoise/);
+  assert.notEqual(player.action, 'manger');
+  cat.x = 120; cat.y = 620;
+  svc.doAction(room.code, player.id, 'manger');
+  assert.match(player.feedback, /Tu manges/);
+  svc.tickRoom(room, 0.5);
+  assert.ok(player.hunger > 55, `hunger=${player.hunger}`);
+  for (let i = 0; i < 20; i++) svc.tickRoom(room, 0.1);
+  assert.equal(player.ammo, 3);
+});
+
+test('saut : jumpT 0,8 s synchronisé pour animation visible', () => {
+  const { svc, room, player } = soloGame();
+  svc.doAction(room.code, player.id, 'sauter');
+  const view = svc.viewFor(room, player.id);
+  assert.ok(view.cats.find((c) => c.mine).jumpT >= 0.79);
+});

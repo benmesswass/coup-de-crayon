@@ -219,10 +219,15 @@ function createChatsService({ rng = Math.random, now = () => Date.now(), config 
     } else if (action === 'dormir' && !p.ghost) {
       cat.action = 'dormir'; cat.actionT = 3; p.action = 'dormir'; p.actionT = 3;
     } else if (action === 'sauter' && !p.ghost) {
-      cat.jumpT = 0.55; cat.action = 'sauter'; cat.actionT = 0.55;
+      cat.jumpT = 0.8; cat.action = 'sauter'; cat.actionT = 0.8;
     } else if (action === 'manger' && !p.ghost) {
-      const bowl = BOWLS.find((b) => dist(cat, b) < 95);
-      if (bowl) { cat.action = 'manger'; cat.actionT = 2; p.action = 'manger'; p.actionT = 2; }
+      const bowl = BOWLS.map((b) => ({ b, d: dist(cat, b) })).sort((a, b2) => a.d - b2.d)[0];
+      if (bowl && bowl.d < 110) {
+        cat.action = 'manger'; cat.actionT = 2; p.action = 'manger'; p.actionT = 2;
+        p.feedback = '🥛 Tu manges : lait et balles rechargés !';
+      } else {
+        p.feedback = '🥛 Va près d’une gamelle turquoise pour manger (lait + balles).';
+      }
     }
     return room;
   }
@@ -450,7 +455,9 @@ function createChatsService({ rng = Math.random, now = () => Date.now(), config 
       if (!p) continue;
       // Faim + actions en cours
       if (!p.ghost) {
-        p.hunger = clamp(p.hunger - (100 / cfg.hungerSec) * dt * (p.action === 'dormir' ? 0.4 : 1), 0, 100);
+        p.hunger = p.action === 'manger'
+          ? clamp(p.hunger + 55 * dt, 0, 100)
+          : clamp(p.hunger - (100 / cfg.hungerSec) * dt * (p.action === 'dormir' ? 0.4 : 1), 0, 100);
         if (p.hunger <= 0) {
           p.miaouT -= dt;
           if (p.miaouT <= 0) { p.miaouT = 4; cat.action = 'miaou'; cat.actionT = 1.2; }
