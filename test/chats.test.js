@@ -183,3 +183,33 @@ test('saut : jumpT 0,8 s synchronisé pour animation visible', () => {
   const view = svc.viewFor(room, player.id);
   assert.ok(view.cats.find((c) => c.mine).jumpT >= 0.79);
 });
+
+test('gamelle : rayon généreux aligné client/serveur, nearBowl dans la vue', () => {
+  const { svc, room, player } = soloGame();
+  const cat = room.cats.find((c) => c.id === player.catId);
+  cat.x = 120 + 170; cat.y = 620; // 170 de la gamelle (120,620) : dans le rayon 190
+  const view = svc.viewFor(room, player.id);
+  assert.equal(view.eatRadius, 190);
+  assert.equal(view.me.nearBowl, true);
+  assert.equal(view.me.bowlDist, 170);
+  svc.doAction(room.code, player.id, 'manger');
+  assert.match(player.feedback, /Tu manges/);
+  cat.x = 450; cat.y = 450;
+  assert.equal(svc.viewFor(room, player.id).me.nearBowl, false);
+});
+
+test('CSS visée : scope 100 % transparent, aucun fond noir, toast hors boutons', () => {
+  const fs = require('node:fs');
+  const path = require('node:path');
+  const css = fs.readFileSync(path.join(__dirname, '..', 'public', 'chats-du-cafe', 'style.css'), 'utf8');
+  const scope = css.match(/#scope\{([^}]*)\}/)[1];
+  assert.match(scope, /background:transparent/);
+  assert.doesNotMatch(scope, /gradient|rgba\(0,0,0/);
+  const toast = css.match(/\.toast\{([^}]*)\}/)[1];
+  assert.match(toast, /top:calc/);
+  assert.match(toast, /pointer-events:none/);
+  assert.doesNotMatch(toast, /bottom:150px/);
+  const html = fs.readFileSync(path.join(__dirname, '..', 'public', 'chats-du-cafe', 'index.html'), 'utf8');
+  assert.match(html, /style\.css\?v=/); // cache-busting : le mobile ne garde pas l'ancien CSS noir
+  assert.match(html, /app\.js\?v=/);
+});

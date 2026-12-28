@@ -14,6 +14,7 @@ const TABLES = [
 ];
 const COUNTER = { x: 0, y: 0, w: 900, h: 150 };
 const BOWLS = [{ x: 120, y: 620 }, { x: 790, y: 600 }, { x: 450, y: 210 }];
+const EAT_RADIUS = 190; // généreux : aligné sur le cercle turquoise visible au sol côté client
 const FISH_SPOTS = [
   { x: 220, y: 360 }, { x: 650, y: 330 }, { x: 430, y: 620 },
   { x: 190, y: 880 }, { x: 690, y: 870 }, { x: 450, y: 1020 },
@@ -222,7 +223,7 @@ function createChatsService({ rng = Math.random, now = () => Date.now(), config 
       cat.jumpT = 0.8; cat.action = 'sauter'; cat.actionT = 0.8;
     } else if (action === 'manger' && !p.ghost) {
       const bowl = BOWLS.map((b) => ({ b, d: dist(cat, b) })).sort((a, b2) => a.d - b2.d)[0];
-      if (bowl && bowl.d < 110) {
+      if (bowl && bowl.d <= EAT_RADIUS) {
         cat.action = 'manger'; cat.actionT = 2; p.action = 'manger'; p.actionT = 2;
         p.feedback = '🥛 Tu manges : lait et balles rechargés !';
       } else {
@@ -511,6 +512,8 @@ function createChatsService({ rng = Math.random, now = () => Date.now(), config 
   function viewFor(room, playerId) {
     const me = room.players.get(playerId);
     const ended = room.phase === 'ended';
+    const myCat = me ? room.cats.find((c) => c.id === me.catId) : null;
+    const bowlDist = myCat ? Math.min(...BOWLS.map((b) => dist(myCat, b))) : null;
     return {
       code: room.code, phase: room.phase, hostId: room.hostId,
       settings: room.settings,
@@ -523,6 +526,7 @@ function createChatsService({ rng = Math.random, now = () => Date.now(), config 
         hunger: Math.round(me.hunger), accuseCharges: me.accuseCharges,
         ghost: me.ghost, stealT: me.stealT, ammo: me.ammo, shootCd: Math.max(0, me.shootCd),
         stealNeed: room.laser ? cfg.laserStealSec : cfg.stealSec,
+        nearBowl: bowlDist !== null && bowlDist <= EAT_RADIUS, bowlDist: bowlDist === null ? null : Math.round(bowlDist),
       } : null,
       cats: room.cats.map((c) => ({
         id: c.id, x: Math.round(c.x), y: Math.round(c.y), dir: c.dir,
@@ -530,7 +534,7 @@ function createChatsService({ rng = Math.random, now = () => Date.now(), config 
         mine: me && c.id === me.catId,
       })),
       fish: room.fish.map((f) => ({ id: f.id, x: f.x, y: f.y, available: f.available })),
-      bowls: BOWLS, tables: TABLES, world: WORLD,
+      bowls: BOWLS, eatRadius: EAT_RADIUS, tables: TABLES, world: WORLD,
       stolen: room.stolen, fishGoal: cfg.fishGoal,
       timeLeft: Math.ceil(room.timeLeft), laser: room.laser
         ? { x: Math.round(room.laser.x), y: Math.round(room.laser.y) } : null,
@@ -570,4 +574,4 @@ function createChatsService({ rng = Math.random, now = () => Date.now(), config 
   };
 }
 
-module.exports = { createChatsService, ChatsError, WORLD, TABLES, BOWLS };
+module.exports = { createChatsService, ChatsError, WORLD, TABLES, BOWLS, EAT_RADIUS };

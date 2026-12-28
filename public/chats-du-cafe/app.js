@@ -163,6 +163,14 @@ function buildEnvironment() {
     bowl.position.set(W2X(b.x), 0.55, W2Z(b.y)); bowl.castShadow = true; scene.add(bowl); bowlMeshes.push(bowl);
     const milk = new THREE.Mesh(new THREE.CylinderGeometry(2.15, 2.15, 0.25, 14), m.white);
     milk.position.set(W2X(b.x), 1.12, W2Z(b.y)); scene.add(milk);
+    // Zone de repas visible au sol, même centre et même rayon que le serveur (eatRadius).
+    const zoneR = (state?.eatRadius || 190) / 10;
+    const zone = new THREE.Mesh(new THREE.CircleGeometry(zoneR, 40),
+      new THREE.MeshBasicMaterial({ color: 0x14b8a6, transparent: true, opacity: 0.16, depthWrite: false }));
+    zone.rotation.x = -Math.PI / 2; zone.position.set(W2X(b.x), 0.06, W2Z(b.y)); scene.add(zone);
+    const ring = new THREE.Mesh(new THREE.RingGeometry(zoneR - 0.35, zoneR, 40),
+      new THREE.MeshBasicMaterial({ color: 0x0e7c7b, transparent: true, opacity: 0.75, depthWrite: false, side: THREE.DoubleSide }));
+    ring.rotation.x = -Math.PI / 2; ring.position.set(W2X(b.x), 0.08, W2Z(b.y)); scene.add(ring);
   }
   // ville autour
   const bases = ['#c9b8a3', '#b3c2cc', '#d8c6ae', '#aebfd0', '#cbb59b'];
@@ -531,6 +539,9 @@ function renderGame() {
     $('#inv-hunger').textContent = `${me.hunger}%`;
     $('#inv-role').textContent = me.ghost ? 'Fantôme' : me.role === 'thief' ? 'Agent' : 'Chasseur';
     $('#btn-shoot').disabled = me.ghost || (me.ammo ?? 0) < 1 || (me.shootCd ?? 0) > 0;
+    const nearBowl = !!me.nearBowl && !me.ghost;
+    $('#btn-eat').classList.toggle('near', nearBowl);
+    $('#btn-eat-label').textContent = nearBowl ? 'Manger ✓' : 'Manger';
     const steal = $('#steal-bar');
     if (me.role === 'thief' && me.stealT > 0) { steal.classList.remove('hidden'); $('#steal-fill').style.width = `${Math.min(100, (me.stealT / me.stealNeed) * 100)}%`; }
     else steal.classList.add('hidden');
