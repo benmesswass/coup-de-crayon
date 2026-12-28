@@ -60,3 +60,12 @@ Chaque événement répond `{ ok: true, ... }` ou `{ ok: false, error: { code, m
 | `draw` (dessinateur) | `{ t: 'seg', s, c, w, p: [x, y, …] }`, `{ t: 'undo' }`, `{ t: 'clear' }` |
 
 Événements reçus : `state`, `draw` (opération + `turn`), `canvas` (`{ turn, strokes }`), `kicked`.
+
+## Chats du café (7e jeu du Salon, même service gratuit)
+
+`/chats-du-cafe/` : 25 chats identiques (20 PNJ + 4 à 8 joueurs, bots de
+remplissage), 1 à 2 voleurs de poissons cachés, manches de 90 s, 5 poissons,
+vol en 2 s immobile, faim et gamelles, événement laser, accusation unique
+(fausse accusation = chat fantôme), révélation des pseudos et moments
+suspects en fin de manche. Moteur : `src/chats/engine.js`, client mobile
+canvas + joystick : `public/chats-du-cafe/`.

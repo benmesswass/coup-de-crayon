@@ -1,0 +1,111 @@
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { createChatsService } = require('../src/chats/engine');
+
+function soloGame(config = {}) {
+  let seed = 42;
+  const rng = () => { seed = (seed * 1103515245 + 12345) % 2147483648; return seed / 2147483648; };
+  const svc = createChatsService({ rng, config });
+  const { room, player } = svc.createRoom('Wassim', 'sock1');
+  svc.startGame(room.code, player.id);
+  return { svc, room, player };
+}
+
+test('solo : bots de remplissage, 20 PNJ, rôles distribués', () => {
+  const { svc, room, player } = soloGame();
+  assert.equal(room.phase, 'playing');
+  assert.equal(room.players.size, 4);
+  assert.equal(room.cats.filter((c) => c.kind === 'npc').length, 20);
+  assert.equal(room.cats.length, 24);
+  const thieves = [...room.players.values()].filter((p) => p.role === 'thief');
+  assert.equal(thieves.length, 1);
+  const view = svc.viewFor(room, player.id);
+  assert.ok(view.me.role);
+  // Aucune identité des autres chats dans la vue.
+  assert.ok(view.cats.every((c) => !('playerId' in c)));
+  assert.ok(view.players.every((p) => p.role === null));
+});
+
+test('vol : rester 2 s près d\'un poisson le vole', () => {
+  const { svc, room } = soloGame();
+  const thief = [...room.players.values()].find((p) => p.role === 'thief');
+  const cat = room.cats.find((c) => c.id === thief.catId);
+  const fish = room.fish[0];
+  cat.x = fish.x + 60; cat.y = fish.y; cat.vx = 0; cat.vy = 0;
+  thief.bot = false; thief.input = { x: 0, y: 0 };
+  for (const p of room.players.values()) if (p.role === 'guardian') p.accuseCharges = 0;
+  for (let i = 0; i < 25; i++) svc.tickRoom(room, 0.1);
+  assert.equal(room.stolen, 1);
+  assert.equal(fish.available, false);
+});
+
+test('accusation juste : voleur attrapé et révélé', () => {
+  const { svc, room } = soloGame();
+  const thief = [...room.players.values()].find((p) => p.role === 'thief');
+  const guardian = [...room.players.values()].find((p) => p.role === 'guardian');
+  const gCat = room.cats.find((c) => c.id === guardian.catId);
+  const tCat = room.cats.find((c) => c.id === thief.catId);
+  gCat.x = tCat.x + 40; gCat.y = tCat.y;
+  svc.accuse(room.code, guardian.id, tCat.id);
+  assert.equal(thief.caught, true);
+  assert.equal(tCat.revealed, thief.name);
+  assert.equal(room.phase, 'ended');
+  assert.equal(room.winner, 'guardians');
+});
+
+test('fausse accusation : chat fantôme, charge consommée', () => {
+  const { svc, room } = soloGame();
+  const guardian = [...room.players.values()].find((p) => p.role === 'guardian');
+  const gCat = room.cats.find((c) => c.id === guardian.catId);
+  const npc = room.cats.find((c) => c.kind === 'npc');
+  gCat.x = npc.x + 40; gCat.y = npc.y;
+  svc.accuse(room.code, guardian.id, npc.id);
+  assert.equal(guardian.ghost, true);
+  assert.equal(guardian.accuseCharges, 0);
+  assert.throws(() => svc.accuse(room.code, guardian.id, npc.id), /pas accuser|épuisée/);
+});
+
+test('faim : baisse avec le temps, gamelle recharge faim + accusation', () => {
+  const { svc, room } = soloGame();
+  const guardian = [...room.players.values()].find((p) => p.role === 'guardian' && !p.bot)
+    || [...room.players.values()].find((p) => p.role === 'guardian');
+  guardian.bot = false; guardian.input = { x: 0, y: 0 };
+  guardian.accuseCharges = 0;
+  for (let i = 0; i < 100; i++) svc.tickRoom(room, 0.1);
+  assert.ok(guardian.hunger < 90, `hunger=${guardian.hunger}`);
+  const cat = room.cats.find((c) => c.id === guardian.catId);
+  cat.x = 120; cat.y = 620;
+  svc.doAction(room.code, guardian.id, 'manger');
+  for (let i = 0; i < 25; i++) svc.tickRoom(room, 0.1);
+  assert.ok(guardian.hunger > 98, `hunger=${guardian.hunger}`);
+  assert.equal(guardian.accuseCharges, 1);
+});
+
+test('laser : événement chaos déclenché, PNJ convergent', () => {
+  const { svc, room } = soloGame();
+  room.laserAt = [0.1];
+  svc.tickRoom(room, 0.2);
+  assert.ok(room.laser, 'laser actif');
+  const before = room.cats.filter((c) => c.kind === 'npc')
+    .reduce((s, c) => s + Math.hypot(c.x - room.laser.x, c.y - room.laser.y), 0);
+  for (let i = 0; i < 30; i++) svc.tickRoom(room, 0.1);
+  const after = room.cats.filter((c) => c.kind === 'npc')
+    .reduce((s, c) => s + Math.hypot(c.x - (room.laser?.x ?? 450), c.y - (room.laser?.y ?? 600)), 0);
+  assert.ok(after < before, `convergence ${before} -> ${after}`);
+});
+
+test('fin au temps écoulé : gardiens gagnent, rôles révélés', () => {
+  const { svc, room, player } = soloGame({ durationSec: 1 });
+  for (let i = 0; i < 15; i++) svc.tickRoom(room, 0.1);
+  assert.equal(room.phase, 'ended');
+  const view = svc.viewFor(room, player.id);
+  assert.ok(view.players.every((p) => p.role));
+});
+
+test('sans bots : minimum 4 humains', () => {
+  const svc = createChatsService({});
+  const { room, player } = svc.createRoom('Solo', 's1');
+  svc.setBots(room.code, player.id, false);
+  assert.throws(() => svc.startGame(room.code, player.id), /au moins 4/);
+});

@@ -1,0 +1,102 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<title>Chats du café — Trouve les voleurs de poissons | Le Salon des Jeux</title>
+<meta name="description" content="25 chats identiques dans un café, 1 ou 2 voleurs de poissons cachés parmi eux. Jeu multijoueur gratuit entre amis sur téléphone, sans inscription.">
+<meta name="theme-color" content="#0e5a5a">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='18' r='11' fill='%23f59e42'/%3E%3Cpath d='M7 12 L5 4 L13 8 Z M25 12 L27 4 L19 8 Z' fill='%23f59e42'/%3E%3Ccircle cx='12' cy='17' r='1.8' fill='%23222'/%3E%3Ccircle cx='20' cy='17' r='1.8' fill='%23222'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="/chats-du-cafe/style.css">
+</head>
+<body>
+<header class="topbar">
+  <a class="brand" href="https://salondesjeux.onrender.com/?utm_source=chats-du-cafe&amp;utm_medium=app&amp;utm_campaign=retour-hub">🐾 Le Salon des Jeux</a>
+  <span class="game-name">Chats du café</span>
+</header>
+
+<main id="screen-home" class="screen">
+  <div class="hero">
+    <div class="hero-cats" aria-hidden="true">🐱🐱🐱🐟🐱</div>
+    <h1>Chats du café</h1>
+    <p class="tagline">25 chats identiques. 1 ou 2 voleurs de poissons cachés parmi eux.<br>
+    Tout le monde bouge, mange, dort… <strong>qui bouge comme un humain ?</strong></p>
+    <ul class="rules">
+      <li>🐟 <strong>Voleurs :</strong> volez 5 poissons dorés (2 s immobile près du poisson).</li>
+      <li>🕵️ <strong>Gardiens :</strong> accusez le bon chat. Fausse accusation = chat fantôme 👻</li>
+      <li>🥛 Tout le monde a faim : passez aux gamelles, sinon vous miaulez tout seul.</li>
+      <li>🔴 Quand le laser arrive, tout le monde court. Sauf le suspect…</li>
+    </ul>
+  </div>
+  <label class="field">Ton pseudo
+    <input id="name" maxlength="16" autocomplete="nickname" placeholder="Ex : Wassim">
+  </label>
+  <button id="btn-create" class="btn primary big">Créer une partie</button>
+  <div class="join-row">
+    <input id="join-code" maxlength="4" placeholder="CODE" autocapitalize="characters" aria-label="Code de la partie">
+    <button id="btn-join" class="btn">Rejoindre</button>
+  </div>
+  <p class="hint">4 à 8 joueurs · bots de remplissage pour tester en solo · 90 secondes par manche · gratuit, sans inscription</p>
+  <p id="home-error" class="error" role="alert"></p>
+</main>
+
+<main id="screen-lobby" class="screen hidden">
+  <h2>Salon <span id="lobby-code" class="code"></span></h2>
+  <p class="hint">Envoie le lien à tes amis, ou fais-leur scanner le QR code.</p>
+  <div id="qr" class="qr" aria-label="QR code d'invitation"></div>
+  <div class="share-row">
+    <a id="share-whatsapp" class="btn whatsapp" target="_blank" rel="noopener">Inviter sur WhatsApp</a>
+    <button id="btn-copy" class="btn">Copier le lien</button>
+  </div>
+  <ul id="player-list" class="players"></ul>
+  <label class="toggle"><input type="checkbox" id="bots-toggle" checked> Bots de remplissage (min. 4 chats joueurs)</label>
+  <button id="btn-start" class="btn primary big">Lancer la manche</button>
+  <p id="lobby-hint" class="hint"></p>
+  <button id="btn-leave" class="btn ghost">Quitter le salon</button>
+</main>
+
+<main id="screen-game" class="screen hidden game-screen">
+  <div class="hud">
+    <span id="hud-role" class="pill role"></span>
+    <span id="hud-timer" class="pill">⏱ 1:30</span>
+    <span id="hud-fish" class="pill">🐟 0/5</span>
+    <span id="hud-hunger" class="pill" title="Faim">🥛 <span class="bar"><span id="hunger-fill"></span></span></span>
+  </div>
+  <div id="banner" class="banner hidden"></div>
+  <div class="canvas-wrap">
+    <canvas id="game" width="900" height="1200"></canvas>
+    <div id="steal-bar" class="steal hidden"><span id="steal-fill"></span></div>
+  </div>
+  <div class="controls">
+    <div id="joystick" aria-label="Joystick"><div id="stick"></div></div>
+    <div class="buttons">
+      <button data-action="miaou" class="btn round">💬<small>Miaou</small></button>
+      <button data-action="dormir" class="btn round">💤<small>Dormir</small></button>
+      <button data-action="manger" class="btn round">🥛<small>Manger</small></button>
+      <button id="btn-accuse" class="btn round accuse">⚖️<small>Accuser</small></button>
+    </div>
+  </div>
+  <p class="hint controls-hint">Joystick ou flèches/ZQSD pour bouger · touche un chat proche puis Accuser · voleur : reste près d'un poisson sans bouger</p>
+</main>
+
+<main id="screen-end" class="screen hidden">
+  <h2 id="end-title"></h2>
+  <p id="end-subtitle" class="tagline"></p>
+  <ul id="reveal-list" class="players"></ul>
+  <h3>🎬 Les moments suspects</h3>
+  <canvas id="replay" width="450" height="600" class="replay"></canvas>
+  <ul id="moments-list" class="moments"></ul>
+  <button id="btn-again" class="btn primary big">Rejouer une manche</button>
+  <div class="share-row">
+    <a id="share-result" class="btn whatsapp" target="_blank" rel="noopener">Partager sur WhatsApp</a>
+    <a class="btn" href="https://salondesjeux.onrender.com/?utm_source=chats-du-cafe&amp;utm_medium=app&amp;utm_campaign=fin-partie">Tous les jeux du Salon</a>
+  </div>
+</main>
+
+<footer class="hub-footer"><a href="https://salondesjeux.onrender.com/?utm_source=chats-du-cafe&amp;utm_medium=app&amp;utm_campaign=retour-hub">Tous nos jeux</a></footer>
+<div id="toast" class="toast hidden"></div>
+<script src="/socket.io/socket.io.js"></script>
+<script src="/qrcode.js"></script>
+<script src="/chats-du-cafe/app.js"></script>
+</body>
+</html>

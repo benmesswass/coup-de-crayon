@@ -7,6 +7,8 @@ const { Server } = require('socket.io');
 const { createLogger, createMetrics } = require('./observability');
 const { createRoomService } = require('./rooms/roomService');
 const { registerSocketApi } = require('./transport/socketApi');
+const { createChatsService } = require('./chats/engine');
+const { registerChatsApi } = require('./chats/socketApi');
 
 const PUBLIC_DIR = path.join(__dirname, '..', 'public');
 // Site vitrine statique (règles, FAQ) : toujours éveillé, c'est lui qu'on présente aux moteurs de recherche.
@@ -42,6 +44,11 @@ function createApp({ logger = createLogger({ level: process.env.LOG_LEVEL || 'in
     res.set('X-Robots-Tag', 'noindex');
     res.sendFile(path.join(PUBLIC_DIR, 'index.html'));
   });
+  // Chats du café (7e jeu du Salon) : même service gratuit, module autonome.
+  app.get('/chats-du-cafe/r/:code', (req, res) => {
+    res.set('X-Robots-Tag', 'noindex');
+    res.sendFile(path.join(PUBLIC_DIR, 'chats-du-cafe', 'index.html'));
+  });
   app.use((req, res) => res.status(404).json({ ok: false, error: { code: 'NOT_FOUND', message: 'Page introuvable.' } }));
   // eslint-disable-next-line no-unused-vars
   app.use((err, req, res, next) => {
@@ -52,8 +59,10 @@ function createApp({ logger = createLogger({ level: process.env.LOG_LEVEL || 'in
   const server = http.createServer(app);
   const io = new Server(server, { maxHttpBufferSize: 32_000, pingInterval: 20_000, pingTimeout: 25_000 });
   api = registerSocketApi({ io, service, logger, metrics });
+  const chatsService = createChatsService({ rng });
+  registerChatsApi({ io, service: chatsService, logger });
 
-  const sweeper = setInterval(() => service.sweep(), 10 * 60 * 1000);
+  const sweeper = setInterval(() => { service.sweep(); chatsService.sweep(); }, 10 * 60 * 1000);
   sweeper.unref();
 
   function close() {
