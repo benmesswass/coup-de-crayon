@@ -215,9 +215,9 @@ test('CSS visée : scope 100 % transparent, aucun fond noir, toast hors boutons'
   assert.match(html, /app\.js\?v=/);
 });
 
-test('qualité Rallye itération 1 : textures procédurales, ciel, particules, chats détaillés, perf', () => {
+test('qualité Rallye itération 1 bisectée : textures procédurales, particules, chats détaillés, perf', () => {
   const app = fs.readFileSync(path.join(__dirname, '..', 'public', 'chats-du-cafe', 'app.js'), 'utf8');
-  for (const marker of ['proceduralTextures','ACESFilmicToneMapping','initParticles','CAFÉ DES CHATS','whisker','animated.fans','camShake','Math.min(devicePixelRatio']) {
+  for (const marker of ['proceduralTextures','initParticles','CAFÉ DES CHATS','whisker','animated.fans','camShake','Math.min(devicePixelRatio']) {
     if (marker === 'whisker') assert.match(app, /LineBasicMaterial.*ffffff/s);
     else assert.ok(app.includes(marker), marker);
   }
@@ -255,13 +255,39 @@ test('scène bleue mobile : aucun dôme shader plein écran, caméra posée au s
   assert.doesNotMatch(app, /SphereGeometry\(330/);
   assert.doesNotMatch(app, /ShaderMaterial/);
   assert.match(app, /scene\.background = new THREE\.Color/);
-  // Fog reculé : ne voile ni le toit (92x122) ni les chats au spawn.
+  // Fog pré-qualité vérifié en prod (90-240) : toit et chats nets, ville voilée.
   const fog = app.match(/new THREE\.Fog\(0x[0-9a-f]+, (\d+), (\d+)\)/);
-  assert.ok(fog && Number(fog[1]) >= 120 && Number(fog[2]) <= 400, 'fog borné avant le far caméra');
+  assert.ok(fog && Number(fog[1]) === 90 && Number(fog[2]) === 240, 'fog pré-qualité restauré');
   // Caméra initialisée + snap derrière mon chat dès sa création, gardes NaN.
   assert.match(app, /camera\.position\.set\(0, 9, -16\)/);
   assert.match(app, /if \(c\.mine\) camSnap = true/);
   assert.match(app, /camSnap && mine/);
   assert.match(app, /Number\.isFinite\(camYaw\)/);
   assert.match(app, /webglcontextlost/);
+});
+
+test('écran bleu persistant : pipeline pré-qualité restauré, aucun flou CSS, gardes anti-blank', () => {
+  const app = fs.readFileSync(path.join(__dirname, '..', 'public', 'chats-du-cafe', 'app.js'), 'utf8');
+  const css = fs.readFileSync(path.join(__dirname, '..', 'public', 'chats-du-cafe', 'style.css'), 'utf8');
+  const html = fs.readFileSync(path.join(__dirname, '..', 'public', 'chats-du-cafe', 'index.html'), 'utf8');
+  // Suspects qualité1 retirés : ACES, bumpMap sRGB, verre transparent, backdrop-filter iOS.
+  assert.doesNotMatch(app, /ACESFilmicToneMapping|bumpMap|toneMappingExposure/);
+  assert.doesNotMatch(css, /backdrop-filter/);
+  // Lumières/ombres pré-qualité exactes.
+  assert.match(app, /HemisphereLight\(0xcfe8ff, 0x8a7a5f, 1\.05\)/);
+  assert.match(app, /DirectionalLight\(0xfff1d6, 2\.1\)/);
+  assert.match(app, /shadow\.mapSize\.set\(1024, 1024\)/);
+  assert.match(app, /flatShading: true/);
+  // Textures/props/particules compatibles conservés.
+  assert.match(app, /proceduralTextures\(\)/);
+  assert.match(app, /initParticles\(\)/);
+  assert.match(app, /CAFÉ DES CHATS/);
+  // Gardes : glReady seulement après succès, frame rend même si l'anim plante.
+  assert.ok(app.indexOf('buildEnvironment();') < app.indexOf('glReady = true;'));
+  assert.match(app, /catch \(e\) \{[\s\S]*?renderer\.render\(scene, camera\)/);
+  assert.match(app, /webglcontextrestored/);
+  // Overlay debug ?debug=1 + cache-busting neuf.
+  assert.match(app, /get\('debug'\) === '1'/);
+  assert.match(html, /id="debug"/);
+  assert.match(html, /qualite1-bisect1/);
 });

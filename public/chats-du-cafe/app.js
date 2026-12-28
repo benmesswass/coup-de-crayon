@@ -14,6 +14,16 @@ function show(name) {
 let toastTimer = null;
 function toast(msg) { const el = $('#toast'); el.textContent = msg; el.classList.remove('hidden'); clearTimeout(toastTimer); toastTimer = setTimeout(() => el.classList.add('hidden'), 3200); }
 const emit = (event, payload) => new Promise((r) => socket.emit(event, payload || {}, r));
+// Overlay debug discret : ?debug=1 (objets, caméra, erreurs JS/WebGL)
+const DEBUG = new URLSearchParams(location.search).get('debug') === '1';
+let lastError = '';
+function reportError(where, e) {
+  lastError = `${where}: ${e?.message || e}`;
+  if (DEBUG) { const d = $('#debug'); if (d) { d.classList.remove('hidden'); d.textContent = '⚠️ ' + lastError; } }
+  console.error(where, e);
+}
+addEventListener('error', (e) => reportError('window', e.message || e.error));
+addEventListener('unhandledrejection', (e) => reportError('promise', e.reason));
 const inviteUrl = (code) => `${location.origin}/chats-du-cafe/?code=${code}`;
 const escapeHtml = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
@@ -85,16 +95,16 @@ function proceduralTextures(){
 function mats() {
   if (MAT.cat) return MAT;
   const tex=proceduralTextures();
-  const M = (c, r = 0.85, extra={}) => new THREE.MeshStandardMaterial({ color: c, roughness: r, ...extra });
+  const M = (c, r = 0.85, extra={}) => new THREE.MeshStandardMaterial({ color: c, roughness: r, flatShading: true, ...extra });
   Object.assign(MAT, {
-    cat: M(0xffffff,.92,{map:tex.fur,bumpMap:tex.fur,bumpScale:.035}), catLight: M(0xfff3e0,.95), stripe: M(0xc96a1e,.9), pink: M(0xffb3ba,.75),
+    cat: M(0xffffff,.92,{map:tex.fur}), catLight: M(0xfff3e0,.95), stripe: M(0xc96a1e,.9), pink: M(0xffb3ba,.75),
     dark: M(0x24262b,0.45,{metalness:.25}), gun: M(0x454c59,0.32,{metalness:.72}), gunWood: M(0xffffff,.62,{map:tex.wood}),
     gold: M(0xffc93d,.24,{metalness:.68,emissive:0x6b4300,emissiveIntensity:.35}),
-    concrete: M(0xffffff,.96,{map:tex.concrete,bumpMap:tex.concrete,bumpScale:.05}), roof: M(0x9a958c,.96),
-    metal: M(0xffffff,.48,{map:tex.metal,metalness:.42,bumpMap:tex.metal,bumpScale:.025}), teal: M(0x0e7c7b,.55,{metalness:.08}),
-    wood: M(0xffffff,.82,{map:tex.wood,bumpMap:tex.wood,bumpScale:.04}), leaf: M(0xffffff,.95,{map:tex.leaf,bumpMap:tex.leaf,bumpScale:.08}),
-    white: M(0xf5f1e8,.88), red: M(0xe5484d,.72), brick:M(0xffffff,.94,{map:tex.brick,bumpMap:tex.brick,bumpScale:.06}),
-    glass:M(0x9fd4e8,.16,{metalness:.1,transparent:true,opacity:.72}), eye:M(0x2f7d4f,.22,{emissive:0x0c351e,emissiveIntensity:.5}),
+    concrete: M(0xffffff,.96,{map:tex.concrete}), roof: M(0x9a958c,.96),
+    metal: M(0xffffff,.48,{map:tex.metal,metalness:.42}), teal: M(0x0e7c7b,.55,{metalness:.08}),
+    wood: M(0xffffff,.82,{map:tex.wood}), leaf: M(0xffffff,.95,{map:tex.leaf}),
+    white: M(0xf5f1e8,.88), red: M(0xe5484d,.72), brick:M(0xffffff,.94,{map:tex.brick}),
+    glass:M(0x9fd4e8,.16,{metalness:.1}), eye:M(0x2f7d4f,.22,{emissive:0x0c351e,emissiveIntensity:.5}),
   });
   return MAT;
 }
@@ -125,14 +135,13 @@ function roofTexture() {
 function buildEnvironment() {
   const m = mats();
   scene.background = new THREE.Color(0x8fc3e8);
-  scene.fog = new THREE.Fog(0xa9c9df, 120, 320);
+  scene.fog = new THREE.Fog(0x8fc3e8, 90, 240);
   // Pas de dôme de ciel shader : en production mobile il recouvrait toute la
   // scène (écran bleu, ni toit ni chats). Fond uni + fog suffisent.
-  scene.add(new THREE.HemisphereLight(0xd8efff, 0x9a7c55, 1.18));
-  const sun = new THREE.DirectionalLight(0xffe7bd, 2.55);
-  sun.position.set(52, 78, 28); sun.castShadow = true;
-  sun.shadow.mapSize.set(innerWidth<700?1024:2048, innerWidth<700?1024:2048);
-  sun.shadow.bias=-0.00035; sun.shadow.normalBias=.045; sun.shadow.radius=4;
+  scene.add(new THREE.HemisphereLight(0xcfe8ff, 0x8a7a5f, 1.05));
+  const sun = new THREE.DirectionalLight(0xfff1d6, 2.1);
+  sun.position.set(45, 70, 25); sun.castShadow = true;
+  sun.shadow.mapSize.set(1024, 1024);
   sun.shadow.camera.left = -70; sun.shadow.camera.right = 70; sun.shadow.camera.top = 80; sun.shadow.camera.bottom = -80;
   scene.add(sun);
   // toit
@@ -156,9 +165,9 @@ function buildEnvironment() {
     for(let j=0;j<3;j++){const a=j*2.1+x;scene.add(box(1.25,1.55,1.25,m.wood,x+Math.cos(a)*3.15,.78,z+Math.sin(a)*3.15));}
   }
   // guirlande lumineuse café (points partagés, scintillement frame)
-  const bulbGeo=new THREE.SphereGeometry(.24,7,6);
+  const bulbGeo=new THREE.SphereGeometry(.24,7,6); const bulbMats=[new THREE.MeshBasicMaterial({color:0xffd98a}),new THREE.MeshBasicMaterial({color:0xff9d7a})];
   for(const [x1,z1,x2,z2] of [[-42,-43,42,-43],[-42,52,42,52],[-42,-43,-42,52],[42,-43,42,52]]){
-    for(let i=0;i<=22;i++){const u=i/22;const b=new THREE.Mesh(bulbGeo,new THREE.MeshBasicMaterial({color:i%3?0xffd98a:0xff9d7a}));b.position.set(x1+(x2-x1)*u,8.2-Math.sin(u*Math.PI)*1.15,z1+(z2-z1)*u);scene.add(b);animated.stringLights.push(b);}
+    for(let i=0;i<=22;i++){const u=i/22;const b=new THREE.Mesh(bulbGeo,bulbMats[i%3?0:1]);b.position.set(x1+(x2-x1)*u,8.2-Math.sin(u*Math.PI)*1.15,z1+(z2-z1)*u);scene.add(b);animated.stringLights.push(b);}
   }
   // cabine d'escalier + château d'eau + antennes (fond de toit, zone comptoir serveur)
   const cabin = box(34, 9, 13, m.brick, -18, 4.5, -53); scene.add(cabin);
@@ -345,22 +354,32 @@ function updateParticles(dt){
 }
 function init3D() {
   if (glReady) { resize(); return; }
-  glReady = true;
-  renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
-  renderer.setPixelRatio(Math.min(devicePixelRatio || 1, innerWidth < 700 ? 1.35 : 2));
-  renderer.domElement.addEventListener('webglcontextlost', (e) => { e.preventDefault(); toast('Affichage 3D interrompu, recharge la page 🙏'); });
-  renderer.outputColorSpace = THREE.SRGBColorSpace;
-  renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.08;
-  renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-  $('#gl').appendChild(renderer.domElement);
-  scene = new THREE.Scene();
-  camera = new THREE.PerspectiveCamera(62, 1, 0.1, 400);
-  camera.position.set(0, 9, -16); camera.lookAt(0, 1.5, 0); camSnap = true;
-  clock = new THREE.Clock();
-  buildEnvironment(); initParticles();
-  resize(); addEventListener('resize', resize);
-  bindCameraDrag(renderer.domElement);
-  renderer.setAnimationLoop(frame);
+  try {
+    renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+    renderer.setPixelRatio(Math.min(devicePixelRatio || 1, innerWidth < 700 ? 1.5 : 2));
+    renderer.domElement.addEventListener('webglcontextlost', (e) => { e.preventDefault(); reportError('webgl', 'context lost'); toast('Affichage 3D interrompu, recharge la page 🙏'); });
+    renderer.domElement.addEventListener('webglcontextrestored', () => { resize(); toast('Affichage 3D restauré 🐱'); });
+    // Pipeline rendu pré-qualité (celui vérifié en prod) : pas d'ACES, colorSpace par défaut.
+    renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    $('#gl').appendChild(renderer.domElement);
+    scene = new THREE.Scene();
+    camera = new THREE.PerspectiveCamera(62, 1, 0.1, 400);
+    camera.position.set(0, 9, -16); camera.lookAt(0, 1.5, 0); camSnap = true;
+    clock = new THREE.Clock();
+    buildEnvironment();
+    try { initParticles(); } catch (e) { reportError('particles', e); particles = null; }
+    resize(); addEventListener('resize', resize);
+    bindCameraDrag(renderer.domElement);
+    glReady = true; // seulement après succès complet : un échec reste réessayable
+    renderer.setAnimationLoop(frame);
+    if (DEBUG) $('#debug')?.classList.remove('hidden');
+  } catch (e) {
+    reportError('init3D', e);
+    glReady = false;
+    try { renderer?.domElement?.remove(); } catch { /* ignore */ }
+    renderer = scene = camera = null;
+    toast('La 3D n’a pas démarré, recharge la page 🙏');
+  }
 }
 function resize() {
   if (!renderer) return;
@@ -539,7 +558,22 @@ function updateTarget() {
   $('#target-label').classList.toggle('hidden', !targetCatId);
 }
 
+let frameErrors = 0, debugTick = 0;
 function frame() {
+  try { frameInner(); }
+  catch (e) {
+    if (++frameErrors <= 3) reportError('frame', e);
+    try { renderer.render(scene, camera); } catch { /* contexte perdu */ }
+  }
+  if (DEBUG && ++debugTick % 30 === 0) updateDebug();
+}
+function updateDebug() {
+  const d = $('#debug'); if (!d || !renderer) return;
+  let objs = 0; scene?.traverse(() => objs++);
+  const c = camera?.position;
+  d.textContent = `🐱 debug · objets ${objs} · chats ${catMeshes.size} · canvas ${renderer.domElement.width}×${renderer.domElement.height} · cam ${c ? `${c.x.toFixed(1)},${c.y.toFixed(1)},${c.z.toFixed(1)}` : '-'} yaw ${camYaw.toFixed(2)} pitch ${camPitch.toFixed(2)} fov ${camera?.fov.toFixed(0)} · err ${frameErrors}${lastError ? ' · ' + lastError : ''}`;
+}
+function frameInner() {
   const dt = Math.min(clock.getDelta(), 0.05), t = clock.elapsedTime;
   // chats : interpolation + animation
   for (const rec of catMeshes.values()) {
