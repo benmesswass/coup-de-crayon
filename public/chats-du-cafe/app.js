@@ -134,13 +134,13 @@ function roofTexture() {
 
 function buildEnvironment() {
   const m = mats();
-  scene.background = new THREE.Color(0x8fc3e8);
-  scene.fog = new THREE.Fog(0x8fc3e8, 90, 240);
+  scene.background = new THREE.Color(0xf3bd8f);
+  scene.fog = new THREE.Fog(0xf3bd8f, 90, 240);
   // Pas de dôme de ciel shader : en production mobile il recouvrait toute la
   // scène (écran bleu, ni toit ni chats). Fond uni + fog suffisent.
-  scene.add(new THREE.HemisphereLight(0xcfe8ff, 0x8a7a5f, 1.05));
-  const sun = new THREE.DirectionalLight(0xfff1d6, 2.1);
-  sun.position.set(45, 70, 25); sun.castShadow = true;
+  scene.add(new THREE.HemisphereLight(0xffd9b0, 0x7a5a44, 0.98));
+  const sun = new THREE.DirectionalLight(0xffb36b, 2.05);
+  sun.position.set(-58, 36, 30); sun.castShadow = true;
   sun.shadow.mapSize.set(1024, 1024);
   sun.shadow.camera.left = -70; sun.shadow.camera.right = 70; sun.shadow.camera.top = 80; sun.shadow.camera.bottom = -80;
   scene.add(sun);
@@ -225,6 +225,23 @@ function buildEnvironment() {
       new THREE.MeshBasicMaterial({ color: 0x0e7c7b, transparent: true, opacity: 0.75, depthWrite: false, side: THREE.DoubleSide }));
     ring.rotation.x = -Math.PI / 2; ring.position.set(W2X(b.x), 0.08, W2Z(b.y)); scene.add(ring);
   }
+
+  // Props café performants : menu ardoise, tasses, bouteilles de lait, tapis, empreintes.
+  const menuTex=canvasTex(256,320,(g,w,h)=>{g.fillStyle='#263b3a';g.fillRect(0,0,w,h);g.strokeStyle='#f4c95d';g.lineWidth=5;g.strokeRect(10,10,w-20,h-20);g.fillStyle='#fff3d6';g.textAlign='center';g.font='bold 34px Georgia';g.fillText('MENU',w/2,58);g.font='24px Georgia';g.fillText('lait frais',w/2,118);g.fillText('poisson doré',w/2,162);g.fillText('croquettes',w/2,206);g.fillStyle='#f4c95d';g.font='bold 27px Georgia';g.fillText('miaou offert',w/2,268);});
+  const menu=new THREE.Mesh(new THREE.BoxGeometry(4.6,5.8,.28),new THREE.MeshStandardMaterial({map:menuTex,roughness:.82}));
+  menu.position.set(-5,2.9,-43.5);menu.rotation.x=-.1;menu.castShadow=true;scene.add(menu);
+  const rug=new THREE.Mesh(new THREE.CircleGeometry(9,28),new THREE.MeshStandardMaterial({color:0x9e4f43,roughness:.96}));
+  rug.rotation.x=-Math.PI/2;rug.position.set(8,.045,22);rug.receiveShadow=true;scene.add(rug);
+  const cupGeo=new THREE.CylinderGeometry(.42,.32,.62,10), bottleGeo=new THREE.CylinderGeometry(.38,.48,1.35,10);
+  for(const [x,z] of [[-34,34],[34,40],[-35,-34],[37,-35]]){
+    for(let j=0;j<2;j++){const cup=new THREE.Mesh(cupGeo,m.white);cup.position.set(x-1+j*2,2.65,z+(j?.7:-.6));cup.castShadow=true;scene.add(cup);}
+    const bottle=new THREE.Mesh(bottleGeo,m.glass);bottle.position.set(x+.2,3.02,z+.15);scene.add(bottle);
+    const cap=new THREE.Mesh(new THREE.CylinderGeometry(.3,.3,.22,10),m.red);cap.position.set(x+.2,3.8,z+.15);scene.add(cap);
+  }
+  for(let i=0;i<18;i++){const print=new THREE.Mesh(new THREE.CircleGeometry(.42,10),new THREE.MeshBasicMaterial({color:0x6b5a48,transparent:true,opacity:.32,depthWrite:false}));
+    print.rotation.x=-Math.PI/2;print.scale.set(1,1.35,1);print.position.set(-28+i*3.1,.055,18+Math.sin(i*1.7)*5);scene.add(print);}
+  for(const [x,z] of [[24,48],[28,48],[26,44]]){scene.add(box(3.4,1.5,2.5,m.wood,x,.75,z));const f=makeFish();f.scale.setScalar(.72);f.position.set(x,1.85,z);f.rotation.y=x;scene.add(f);}
+  buildPigeons(m);
   // ville autour
   const bases = ['#c9b8a3', '#b3c2cc', '#d8c6ae', '#aebfd0', '#cbb59b'];
   for (let i = 0; i < 46; i++) {
@@ -254,6 +271,61 @@ function buildEnvironment() {
   tracer.visible = false; scene.add(tracer);
 }
 
+
+const pigeons=[];
+function makePigeon(m){
+ const g=new THREE.Group();
+ const body=new THREE.Mesh(new THREE.SphereGeometry(.62,9,7),m.pigeon);body.scale.set(1.25,.92,.82);body.position.y=.62;body.castShadow=true;g.add(body);
+ const neck=new THREE.Mesh(new THREE.SphereGeometry(.34,8,6),m.pigeonNeck);neck.position.set(.58,.92,0);g.add(neck);
+ const head=new THREE.Group();head.position.set(.78,1.12,0);
+ const skull=new THREE.Mesh(new THREE.SphereGeometry(.34,8,7),m.pigeon);skull.castShadow=true;head.add(skull);
+ const beak=new THREE.Mesh(new THREE.ConeGeometry(.14,.42,5),m.pink);beak.rotation.z=-Math.PI/2;beak.position.x=.42;head.add(beak);
+ for(const sd of[-1,1]){const eye=new THREE.Mesh(new THREE.SphereGeometry(.07,6,5),m.red);eye.position.set(.24,.1,sd*.27);head.add(eye);}
+ g.add(head);
+ const tail=box(1.05,.14,.62,m.pigeonDark,-.82,.55,0);tail.rotation.z=.28;g.add(tail);
+ const wings=[];
+ for(const sd of[-1,1]){const pivot=new THREE.Group();pivot.position.set(.05,.88,sd*.42);
+  const wing=box(1.35,.12,1.55,m.pigeonDark,-.12,0,sd*.78);wing.rotation.y=sd*.12;pivot.add(wing);g.add(pivot);wings.push(pivot);}
+ for(const sd of[-1,1])g.add(box(.12,.48,.12,m.red,.12,.24,sd*.24));
+ return {group:g,head,wings};
+}
+function buildPigeons(m){
+ m.pigeon=new THREE.MeshStandardMaterial({color:0x9aa7b4,roughness:.9,flatShading:true});
+ m.pigeonDark=new THREE.MeshStandardMaterial({color:0x5f6d7c,roughness:.92,flatShading:true});
+ m.pigeonNeck=new THREE.MeshStandardMaterial({color:0x3f8f7a,roughness:.55,metalness:.18,flatShading:true});
+ const perches=[[-42,2.75,-50],[-35,2.75,-58],[18,2.75,-59],[42,2.75,-42],[43,2.75,18],[43,2.75,48],[-43,2.75,42],[-43,2.75,-18],[-24,10.2,-52],[-10,10.2,-52],[30,17.2,-46],[-34,8.15,34],[34,8.15,40],[37,8.15,-35]];
+ perches.forEach((pos,i)=>{const made=makePigeon(m);made.group.position.set(...pos);made.group.rotation.y=i*1.37;scene.add(made.group);
+  pigeons.push({...made,home:new THREE.Vector3(...pos),state:'perch',phase:Math.random()*9,flyT:0,delay:0,angle:Math.random()*6.28,radius:24+Math.random()*22,height:24+Math.random()*13,from:new THREE.Vector3()});});
+}
+function scatterPigeons(x,z){
+ for(const p of pigeons){const d=Math.hypot(p.group.position.x-x,p.group.position.z-z);
+  if(p.state==='perch'&&d<58){p.state='takeoff';p.delay=Math.random()*.45;p.flyT=0;p.from.copy(p.group.position);}}
+}
+function updatePigeons(dt,t){
+ for(const p of pigeons){
+  if(p.state==='perch'){
+   p.head.position.x=.78+Math.max(0,Math.sin(t*5.2+p.phase))*.22;
+   p.head.rotation.z=-Math.max(0,Math.sin(t*5.2+p.phase))*.55;
+   p.wings[0].rotation.x=.12;p.wings[1].rotation.x=-.12;
+   p.group.position.y=p.home.y+Math.sin(t*2+p.phase)*.025;
+  }else{
+   if(p.delay>0){p.delay-=dt;continue;}
+   p.flyT+=dt;p.angle+=dt*(.55+p.radius*.004);
+   const flap=Math.sin(t*24+p.phase)*1.05;
+   p.wings[0].rotation.x=flap;p.wings[1].rotation.x=-flap;
+   p.head.position.x=.78;p.head.rotation.z=0;
+   if(p.flyT<1.15){const u=p.flyT/1.15,e=1-Math.pow(1-u,3);
+    p.group.position.lerpVectors(p.from,new THREE.Vector3(Math.cos(p.angle)*p.radius,p.height,Math.sin(p.angle)*p.radius),e);
+   }else if(p.flyT<5.4){
+    p.group.position.set(Math.cos(p.angle)*p.radius,p.height+Math.sin(t*1.7+p.phase)*1.4,Math.sin(p.angle)*p.radius);
+    p.group.rotation.y=-p.angle;
+   }else if(p.flyT<7.2){const u=(p.flyT-5.4)/1.8,e=u*u*(3-2*u);
+    const orbit=new THREE.Vector3(Math.cos(p.angle)*p.radius,p.height,Math.sin(p.angle)*p.radius);
+    p.group.position.lerpVectors(orbit,p.home,e);p.group.rotation.y+=dt*2;
+   }else{p.state='perch';p.group.position.copy(p.home);p.wings[0].rotation.x=.12;p.wings[1].rotation.x=-.12;}
+  }
+ }
+}
 function makeGun() {
   const m = mats(); const g = new THREE.Group();
   const barrel = box(1.7, 0.34, 0.34, m.gun, 0.75, 0.18, 0);
@@ -274,11 +346,14 @@ function makeCat() {
   for (let i = 0; i < 3; i++) { const st = box(0.28, 0.5, 1.7, m.stripe, -0.55 + i * 0.55, 1.95, 0); st.rotation.z = 0.25; g.add(st); }
   const head = new THREE.Group(); head.position.set(1.55, 1.75, 0);
   const skull = new THREE.Mesh(new THREE.SphereGeometry(0.88, 10, 8), m.cat); skull.castShadow = true; head.add(skull);
+  const ears = [];
   for (const s of [-1, 1]) {
-    const ear = new THREE.Mesh(new THREE.ConeGeometry(0.42, 0.85, 4), m.cat);
-    ear.position.set(-0.18, 0.82, s * 0.48); ear.rotation.x = s * 0.25; head.add(ear);
-    const inner = new THREE.Mesh(new THREE.ConeGeometry(0.22, 0.5, 4), m.pink);
-    inner.position.set(-0.05, 0.78, s * 0.5); inner.rotation.x = s * 0.25; head.add(inner);
+    const earPivot = new THREE.Group(); earPivot.position.set(-0.18, 0.58, s * 0.48);
+    const ear = new THREE.Mesh(new THREE.ConeGeometry(0.42, 0.9, 4), m.cat);
+    ear.position.y = 0.34; ear.castShadow = true; earPivot.add(ear);
+    const inner = new THREE.Mesh(new THREE.ConeGeometry(0.22, 0.52, 4), m.pink);
+    inner.position.set(0.13, 0.3, 0); earPivot.add(inner);
+    earPivot.rotation.x = s * 0.22; head.add(earPivot); ears.push({ pivot: earPivot, side: s });
     const eye = new THREE.Mesh(new THREE.SphereGeometry(0.17, 8, 7), m.eye);
     eye.scale.set(.55,1,.82); eye.position.set(0.79, 0.18, s * 0.34); eye.name='eye'; head.add(eye);
     const pupil=box(.05,.25,.07,m.dark,.9,.18,s*.34);head.add(pupil);
@@ -290,19 +365,23 @@ function makeCat() {
   muzzle.scale.set(0.8, 0.7, 1.05); muzzle.position.set(0.68, -0.28, 0); head.add(muzzle);
   const nose = new THREE.Mesh(new THREE.ConeGeometry(0.16, 0.22, 4), m.pink);
   nose.rotation.z = -Math.PI / 2; nose.position.set(1.05, -0.12, 0); head.add(nose);
+  const mouth = box(0.08, 0.16, 0.34, m.dark, 0.98, -0.48, 0); mouth.scale.y = 0.25; head.add(mouth);
   g.add(head);
   const legs = [];
   for (const [x, z] of [[0.85, 0.58], [0.85, -0.58], [-0.9, 0.58], [-0.9, -0.58]]) {
-    const leg = new THREE.Group(); leg.position.set(x, 0.95, z);
-    const limb = box(0.42, 0.95, 0.42, m.cat, 0, -0.45, 0);
-    const paw = box(0.62, 0.28, 0.46, m.catLight, 0.1, -0.92, 0);
-    leg.add(limb, paw); g.add(leg); legs.push(leg);
+    const hip = new THREE.Group(); hip.position.set(x, 1.02, z);
+    const upper = box(0.46, 0.72, 0.46, m.cat, 0, -0.3, 0);
+    const knee = new THREE.Group(); knee.position.set(0, -0.62, 0);
+    const lower = box(0.34, 0.62, 0.34, m.cat, 0, -0.25, 0);
+    const paw = box(0.64, 0.26, 0.44, m.catLight, 0.13, -0.58, 0);
+    knee.add(lower, paw); hip.add(upper, knee); g.add(hip);
+    legs.push({ hip, knee, front: x > 0, side: Math.sign(z) });
   }
   const tail = new THREE.Group(); tail.position.set(-1.45, 1.45, 0);
   let parent = tail; const tailSegs = [];
-  for (let i = 0; i < 3; i++) {
-    const seg = new THREE.Group(); seg.position.set(i === 0 ? 0 : -0.62, i === 0 ? 0 : 0.34, 0);
-    const mesh = box(0.78, 0.3, 0.3, i === 2 ? m.catLight : m.cat, -0.32, 0.16, 0); mesh.rotation.z = 0.5;
+  for (let i = 0; i < 5; i++) {
+    const seg = new THREE.Group(); seg.position.set(i === 0 ? 0 : -0.46, i === 0 ? 0 : 0.24, 0);
+    const mesh = box(0.62, 0.3, 0.3, i >= 3 ? m.catLight : m.cat, -0.24, 0.12, 0); mesh.rotation.z = 0.45;
     seg.add(mesh); parent.add(seg); parent = seg; tailSegs.push(seg);
   }
   g.add(tail);
@@ -311,7 +390,7 @@ function makeCat() {
   hit.position.y = 1.3; hit.name = 'hit'; g.add(hit);
   const shadow = new THREE.Mesh(new THREE.CircleGeometry(1.55, 18), new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.22 }));
   shadow.rotation.x = -Math.PI / 2; shadow.position.y = 0.04; g.add(shadow);
-  const eyes=[];head.traverse(o=>{if(o.name==='eye')eyes.push(o);}); return { group: g, head, legs, tailSegs, gun, hit, body, eyes, chest };
+  const eyes=[];head.traverse(o=>{if(o.name==='eye')eyes.push(o);}); return { group: g, head, legs, tailSegs, gun, hit, body, eyes, chest, ears, mouth };
 }
 function nameSprite(text) {
   const c = document.createElement('canvas'); c.width = 256; c.height = 64;
@@ -486,7 +565,7 @@ async function shoot() {
   if (!targetCatId) { toast('🎯 Vise un chat au centre de l’écran, puis Tire !'); setAim(true); aimToggle = true; return; }
   bang();
   const mine = [...catMeshes.values()].find((c) => c.mine);
-  if (mine) { mine.gun.visible = true; mine.gunFlashT = 0.12; const fl = mine.gun.getObjectByName('flash'); if (fl) fl.visible = true; }
+  if (mine) { scatterPigeons(mine.group.position.x, mine.group.position.z); mine.gun.visible = true; mine.gunFlashT = 0.12; const fl = mine.gun.getObjectByName('flash'); if (fl) fl.visible = true; }
   const res = await emit('shoot', { catId: targetCatId });
   if (!res.ok) toast(res.error.message);
 }
@@ -500,13 +579,18 @@ function syncMeshes() {
     let rec = catMeshes.get(c.id);
     if (!rec) {
       const made = makeCat();
-      rec = { ...made, tx: W2X(c.x), tz: W2Z(c.y), dir: c.dir, action: null, ghost: false, mine: c.mine, phase: Math.random() * 9, speed: 0, gunFlashT: 0, jumpAnim: 0 };
+      rec = { ...made, tx: W2X(c.x), tz: W2Z(c.y), dir: c.dir, action: null, ghost: false, mine: c.mine, phase: Math.random() * 9, speed: 0, gunFlashT: 0, jumpAnim: 0, snaps: [], anim: { sit: 0, sleep: 0, groom: 0, eat: 0, meow: 0, flee: 0 }, prevX: W2X(c.x), prevZ: W2Z(c.y) };
       rec.group.position.set(rec.tx, 0, rec.tz);
       if (c.mine) camSnap = true; // caméra posée derrière mon chat dès le spawn
       rec.hit.userData.catId = c.id;
       scene.add(rec.group); catMeshes.set(c.id, rec);
     }
     rec.tx = W2X(c.x); rec.tz = W2Z(c.y); rec.dir = c.dir; rec.action = c.action;
+    // Interpolation réseau : snapshots horodatés, rendu légèrement en retard.
+    const nowMs = performance.now();
+    rec.snaps.push({ t: nowMs, x: rec.tx, z: rec.tz, dir: c.dir, vx: (c.vx || 0) / 10, vz: (c.vy || 0) / 10 });
+    while (rec.snaps.length > 2 && rec.snaps[1].t < nowMs - 350) rec.snaps.shift();
+    if (rec.snaps.length > 8) rec.snaps.splice(0, rec.snaps.length - 8);
     rec.ghost = c.ghost; rec.mine = c.mine; rec.jumpT = c.jumpT; rec.fleeing = c.fleeing;
     if ((c.jumpT || 0) > (rec.jumpAnim || 0) + 0.05) rec.jumpAnim = c.jumpT;
     rec.group.traverse((o) => { if (o.isMesh && o.material && o.name !== 'hit') { o.material = o.material; } });
@@ -535,7 +619,7 @@ function syncMeshes() {
       lastShotKey = key; bang(); tracerT = 0.14; camShake=Math.max(camShake,.34);
       const a = new THREE.Vector3(W2X(state.lastShot.x), 1.6, W2Z(state.lastShot.y));
       const b = new THREE.Vector3(W2X(state.lastShot.tx), 1.4, W2Z(state.lastShot.ty));
-      tracer.geometry.setFromPoints([a, b]); tracer.visible = true; burst(a.x,a.y,a.z,0xffd34d,16,2.8,2,.42); burst(b.x,b.y,b.z,0xff9d5c,24,4.6,3.4,.75);
+      tracer.geometry.setFromPoints([a, b]); tracer.visible = true; burst(a.x,a.y,a.z,0xffd34d,16,2.8,2,.42); burst(b.x,b.y,b.z,0xff9d5c,24,4.6,3.4,.75); scatterPigeons(a.x, a.z);
     }
   }
 }
@@ -575,47 +659,118 @@ function updateDebug() {
 }
 function frameInner() {
   const dt = Math.min(clock.getDelta(), 0.05), t = clock.elapsedTime;
-  // chats : interpolation + animation
+  // chats : interpolation réseau (snapshots) + animation articulée fondue
+  const nowMs = performance.now();
   for (const rec of catMeshes.values()) {
     const p = rec.group.position;
-    const dx = rec.tx - p.x, dz = rec.tz - p.z;
-    const distLeft = Math.hypot(dx, dz);
-    const k = 1 - Math.pow(0.0015, dt);
-    p.x += dx * k; p.z += dz * k;
-    rec.speed = THREE.MathUtils.lerp(rec.speed, distLeft * 8, 0.18);
-    const targetRot = -rec.dir;
+    // Rendu à now-110 ms entre deux snapshots ; extrapolation bornée 80 ms.
+    const renderT = nowMs - (rec.mine ? 45 : 110);
+    let sx = rec.tx, sz = rec.tz, sdir = rec.dir;
+    const snaps = rec.snaps || [];
+    if (snaps.length) {
+      let a = snaps[0], b = snaps[snaps.length - 1];
+      for (let i = 0; i < snaps.length - 1; i++) if (snaps[i].t <= renderT && snaps[i + 1].t >= renderT) { a = snaps[i]; b = snaps[i + 1]; break; }
+      if (renderT <= snaps[0].t) { sx = snaps[0].x; sz = snaps[0].z; sdir = snaps[0].dir; }
+      else if (renderT >= b.t) {
+        const extra = Math.min(0.08, (renderT - b.t) / 1000);
+        sx = b.x + b.vx * extra; sz = b.z + b.vz * extra; sdir = b.dir;
+      } else {
+        const u = Math.max(0, Math.min(1, (renderT - a.t) / Math.max(1, b.t - a.t)));
+        const e = u * u * (3 - 2 * u);
+        sx = a.x + (b.x - a.x) * e; sz = a.z + (b.z - a.z) * e;
+        let dd = b.dir - a.dir; while (dd > Math.PI) dd -= Math.PI * 2; while (dd < -Math.PI) dd += Math.PI * 2;
+        sdir = a.dir + dd * e;
+      }
+    }
+    const vx = dt > 0 ? (sx - rec.prevX) / dt : 0, vz = dt > 0 ? (sz - rec.prevZ) / dt : 0;
+    rec.prevX = sx; rec.prevZ = sz;
+    p.x = sx; p.z = sz;
+    const instSpeed = Math.min(34, Math.hypot(vx, vz));
+    rec.speed = THREE.MathUtils.lerp(rec.speed, instSpeed, 1 - Math.pow(0.002, dt));
+    const targetRot = -sdir;
     let dr = targetRot - rec.group.rotation.y;
     while (dr > Math.PI) dr -= Math.PI * 2; while (dr < -Math.PI) dr += Math.PI * 2;
-    rec.group.rotation.y += dr * Math.min(1, dt * 10);
-    const run = Math.min(1, rec.speed / 9), freq = rec.fleeing ? 17 : 11;
-    const swing = Math.sin(t * freq + rec.phase) * 0.75 * run;
-    rec.legs[0].rotation.z = swing; rec.legs[3].rotation.z = swing;
-    rec.legs[1].rotation.z = -swing; rec.legs[2].rotation.z = -swing;
-    let bob = Math.abs(Math.sin(t * freq + rec.phase)) * 0.22 * run;
+    rec.group.rotation.y += dr * Math.min(1, dt * 12);
+    // Poids de poses fondus (assise/toilette/sommeil/manger/miaou/fuite).
+    const moving = rec.speed > 2.2;
+    const targets = {
+      sleep: rec.action === 'dormir' ? 1 : 0,
+      groom: rec.action === 'toilette' ? 1 : 0,
+      eat: rec.action === 'manger' ? 1 : 0,
+      meow: rec.action === 'miaou' ? 1 : 0,
+      flee: rec.fleeing ? 1 : 0,
+      sit: (!moving && !['dormir', 'manger'].includes(rec.action)) ? 1 : 0,
+    };
+    for (const k of Object.keys(targets)) rec.anim[k] = THREE.MathUtils.lerp(rec.anim[k], targets[k], 1 - Math.pow(0.004, dt));
+    const A = rec.anim;
+    const run = Math.min(1, rec.speed / 17), walk = Math.min(1, rec.speed / 8);
+    const gait = Math.max(walk, run);
+    const freq = 7 + run * 8 + A.flee * 4;
+    const phase = t * freq + rec.phase;
+    const swing = Math.sin(phase) * (0.42 + run * 0.5) * gait;
+    rec.legs.forEach((leg, i) => {
+      const diag = (i === 0 || i === 3) ? 1 : -1;
+      let hip = swing * diag;
+      let knee = Math.max(0, Math.sin(phase + diag * 0.7)) * (0.55 + run * 0.75) * gait;
+      if (!leg.front) { // assise/sommeil : pattes arrière pliées
+        hip = THREE.MathUtils.lerp(hip, -1.05, Math.max(A.sit, A.sleep));
+        knee = THREE.MathUtils.lerp(knee, 1.75, Math.max(A.sit, A.sleep));
+      } else {
+        hip = THREE.MathUtils.lerp(hip, 0.18, A.sit);
+        knee = THREE.MathUtils.lerp(knee, 0.08, A.sit);
+      }
+      if (leg.front && leg.side > 0 && A.groom > 0.03) { // patte de toilette levée vers la tête
+        hip = THREE.MathUtils.lerp(hip, -1.55 + Math.sin(t * 9 + rec.phase) * 0.22, A.groom);
+        knee = THREE.MathUtils.lerp(knee, 2.15, A.groom);
+      }
+      leg.hip.rotation.z = hip;
+      leg.knee.rotation.z = knee;
+    });
+    let bob = Math.abs(Math.sin(phase)) * (0.1 + run * 0.24) * gait;
+    let pitch = A.sit * 0.34 + A.sleep * 0.08 - A.flee * 0.1;
     if (rec.jumpAnim > 0) {
       rec.jumpAnim = Math.max(0, rec.jumpAnim - dt);
       const jp = 1 - rec.jumpAnim / 0.8;
       bob += Math.sin(jp * Math.PI) * 3.4;
-      rec.group.rotation.x = Math.sin(jp * Math.PI) * -0.28;
-      rec.legs.forEach((l) => { l.rotation.z = 0.55; });
-    } else rec.group.rotation.x = 0;
-    if (rec.action === 'dormir') { rec.group.scale.y = 0.72; rec.head.rotation.z = -0.35; }
-    else {
-      rec.group.scale.y = 1;
-      rec.head.rotation.z = (rec.action === 'manger' || rec.action === 'toilette')
-        ? -0.55 + Math.sin(t * 7 + rec.phase) * 0.18
-        : Math.sin(t * 2.2 + rec.phase) * 0.07;
+      pitch += Math.sin(jp * Math.PI) * -0.3;
+      rec.legs.forEach((leg) => { leg.hip.rotation.z = leg.front ? -0.75 : 0.8; leg.knee.rotation.z = leg.front ? 1.15 : 0.45; });
     }
-    p.y = bob;
-    const breathe=1+Math.sin(t*3.1+rec.phase)*.018;rec.body.scale.set(1.35*breathe,.92*(2-breathe),.95);
-    const blink=(Math.sin(t*.83+rec.phase*3)>.992)?.12:1;rec.eyes?.forEach(e=>e.scale.y=blink);
-    if(rec.fleeing&&Math.random()<dt*7)burst(p.x,.22,p.z,0xd9c8a6,2,1.2,1.2,.5);
-    rec.tailSegs.forEach((s, i) => { s.rotation.y = Math.sin(t * (rec.fleeing ? 9 : 3.4) + rec.phase + i * 0.7) * 0.38; });
-    // revolver : visible en visée (moi) ou juste après un tir
+    rec.group.rotation.x = pitch;
+    rec.group.scale.y = 1 - A.sleep * 0.3;
+    rec.group.scale.x = 1 + A.flee * 0.09;
+    p.y = bob - A.sit * 0.34 - A.sleep * 0.18;
+    // Tête : manger/toilette baissée, miaou levée, sommeil posée, regard vivant.
+    const headPitch = -0.62 * A.eat + Math.sin(t * 8 + rec.phase) * 0.16 * A.eat
+      - 0.38 * A.groom + Math.sin(t * 9 + rec.phase) * 0.13 * A.groom
+      + 0.42 * A.meow - 0.48 * A.sleep + Math.sin(t * 2.1 + rec.phase) * 0.06 * (1 - gait);
+    rec.head.rotation.z = THREE.MathUtils.lerp(rec.head.rotation.z, headPitch, 1 - Math.pow(0.001, dt));
+    rec.head.rotation.y = Math.sin(t * 1.35 + rec.phase) * 0.22 * A.sit + Math.sin(t * 7 + rec.phase) * 0.18 * A.groom;
+    rec.head.position.y = 1.75 + A.sit * 0.28 - A.sleep * 0.52 + A.meow * 0.12;
+    if (rec.mouth) rec.mouth.scale.y = 0.25 + A.meow * (0.9 + Math.sin(t * 16) * 0.35);
+    const breathe = 1 + Math.sin(t * (A.sleep > 0.5 ? 1.7 : 3.1) + rec.phase) * (0.018 + A.sleep * 0.03);
+    rec.body.scale.set(1.35 * breathe * (1 + A.flee * 0.08), 0.92 * (2 - breathe), 0.95);
+    const blink = (A.sleep > 0.55 || Math.sin(t * 0.83 + rec.phase * 3) > 0.992) ? 0.1 : 1;
+    rec.eyes?.forEach((e) => { e.scale.y = blink; });
+    // Oreilles mobiles : pivotent, se plaquent en fuite, frémissent au repos.
+    rec.ears?.forEach((ear, i) => {
+      const twitch = Math.max(0, Math.sin(t * 11 + rec.phase + i * 2.4)) > 0.985 ? 0.35 : 0;
+      ear.pivot.rotation.x = ear.side * (0.22 + A.sleep * 0.18) + Math.sin(t * 2.6 + rec.phase + i) * 0.07;
+      ear.pivot.rotation.z = -A.flee * 0.95 - A.sleep * 0.25 + twitch;
+    });
+    // Queue riche 5 segments : onde, gonfle en fuite, s'enroule au sommeil.
+    rec.tailSegs.forEach((seg, i) => {
+      seg.rotation.y = Math.sin(t * (3.2 + A.flee * 7) + rec.phase + i * 0.72) * (0.3 + A.flee * 0.22);
+      seg.rotation.z = Math.sin(t * 2.4 + rec.phase + i * 0.55) * 0.14 - A.sleep * 0.34 + A.meow * 0.12;
+      const puff = 1 + A.flee * 0.55;
+      seg.scale.set(1, puff, puff);
+    });
+    if (rec.fleeing && Math.random() < dt * 9) burst(p.x, 0.22, p.z, 0xd9c8a6, 2, 1.2, 1.2, 0.5);
+    if (A.sleep > 0.7 && Math.random() < dt * 0.7) burst(p.x + 1.6, 2.4, p.z, 0xcfe8ff, 1, 0.25, 0.8, 1.1);
     if (rec.gunFlashT > 0) { rec.gunFlashT -= dt; if (rec.gunFlashT <= 0) { const fl = rec.gun.getObjectByName('flash'); if (fl) fl.visible = false; } }
     rec.gun.visible = (rec.mine && (aiming || rec.gunFlashT > 0)) || rec.gunFlashT > 0;
     if (rec.mine && aiming) rec.gun.rotation.z = -camPitch + 0.35;
   }
+  updatePigeons(dt, t);
   bowlMeshes.forEach((b, i) => { const s2 = 1 + Math.sin(t * 3.2 + i) * 0.07; b.scale.set(s2, 1, s2); });
   for (const g of fishMeshes.values()) { g.rotation.y = t * 1.6; g.position.y = 3.4 + Math.sin(t * 2.6) * 0.35; }
   if (laserMesh?.visible) { const s = 1 + Math.sin(t * 18) * 0.35; laserMesh.scale.setScalar(s); if(Math.random()<dt*22)burst(laserMesh.position.x,.45,laserMesh.position.z,0xff3344,2,1.4,2.2,.45); }

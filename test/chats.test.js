@@ -274,8 +274,8 @@ test('écran bleu persistant : pipeline pré-qualité restauré, aucun flou CSS,
   assert.doesNotMatch(app, /ACESFilmicToneMapping|bumpMap|toneMappingExposure/);
   assert.doesNotMatch(css, /backdrop-filter/);
   // Lumières/ombres pré-qualité exactes.
-  assert.match(app, /HemisphereLight\(0xcfe8ff, 0x8a7a5f, 1\.05\)/);
-  assert.match(app, /DirectionalLight\(0xfff1d6, 2\.1\)/);
+  assert.match(app, /HemisphereLight\(0xffd9b0, 0x7a5a44, 0\.98\)/); // fin de journée
+  assert.match(app, /DirectionalLight\(0xffb36b, 2\.05\)/); // soleil bas doré, sans ACES
   assert.match(app, /shadow\.mapSize\.set\(1024, 1024\)/);
   assert.match(app, /flatShading: true/);
   // Textures/props/particules compatibles conservés.
@@ -289,7 +289,7 @@ test('écran bleu persistant : pipeline pré-qualité restauré, aucun flou CSS,
   // Overlay debug ?debug=1 + cache-busting neuf.
   assert.match(app, /get\('debug'\) === '1'/);
   assert.match(html, /id="debug"/);
-  assert.match(html, /ellipse-fix/);
+  assert.match(html, /qualite2/);
 });
 
 test('canvas 2D : ellipse 7 args obligatoires, audit arité des autres API', () => {
@@ -322,4 +322,28 @@ test('canvas 2D : ellipse 7 args obligatoires, audit arité des autres API', () 
   for (const [name, [lo, hi]] of Object.entries(ranges)) {
     for (const n of arities(name)) assert.ok(n >= lo && n <= hi, `${name} arité ${n} hors ${lo}-${hi}`);
   }
+});
+
+test('qualité itération 2 : chats articulés, snapshots, pigeons, props café', () => {
+  const app = fs.readFileSync(path.join(__dirname, '..', 'public', 'chats-du-cafe', 'app.js'), 'utf8');
+  // Pattes 2 segments hanche/genou, oreilles pivot, queue 5 segments.
+  assert.match(app, /legs\.push\(\{ hip, knee, front:/);
+  assert.match(app, /earPivot/);
+  assert.match(app, /for \(let i = 0; i < 5; i\+\+\) \{\n    const seg/);
+  // Poses fondues : assise, toilette patte levée, sommeil, miaou, fuite.
+  for (const pose of ['sit:', 'groom:', 'sleep:', 'meow:', 'flee:']) assert.ok(app.includes(pose), pose);
+  assert.match(app, /patte de toilette levée/);
+  // Interpolation réseau snapshots + extrapolation bornée.
+  assert.match(app, /rec\.snaps\.push/);
+  assert.match(app, /renderT = nowMs - \(rec\.mine \? 45 : 110\)/);
+  assert.match(app, /Math\.min\(0\.08, \(renderT - b\.t\) \/ 1000\)/);
+  // Pigeons : perchés, envol au tir, retour.
+  assert.match(app, /function buildPigeons/);
+  assert.match(app, /function scatterPigeons/);
+  assert.match(app, /scatterPigeons\(a\.x, a\.z\)/);
+  assert.match(app, /updatePigeons\(dt, t\)/);
+  // Props café + lumière fin de journée sans suspects.
+  assert.match(app, /MENU/);
+  assert.match(app, /0xf3bd8f/);
+  assert.doesNotMatch(app, /ACESFilmicToneMapping|bumpMap|ShaderMaterial/);
 });
