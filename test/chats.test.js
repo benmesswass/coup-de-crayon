@@ -289,7 +289,7 @@ test('écran bleu persistant : pipeline pré-qualité restauré, aucun flou CSS,
   // Overlay debug ?debug=1 + cache-busting neuf.
   assert.match(app, /get\('debug'\) === '1'/);
   assert.match(html, /id="debug"/);
-  assert.match(html, /qualite3/);
+  assert.match(html, /qualite4/);
 });
 
 test('canvas 2D : ellipse 7 args obligatoires, audit arité des autres API', () => {
@@ -317,7 +317,7 @@ test('canvas 2D : ellipse 7 args obligatoires, audit arité des autres API', () 
   assert.ok(ell.every(n => n === 7), `ellipse arités ${ell} (7 requis)`);
   // Audit autres API canvas utilisées : arités valides.
   const ranges = { arc: [5, 6], bezierCurveTo: [6, 6], roundRect: [4, 5],
-    createLinearGradient: [4, 4], fillRect: [4, 4], strokeRect: [4, 4],
+    createLinearGradient: [4, 4], createRadialGradient: [6, 6], setLineDash: [1, 1], fillRect: [4, 4], strokeRect: [4, 4],
     fillText: [3, 4], translate: [2, 2], rotate: [1, 1] };
   for (const [name, [lo, hi]] of Object.entries(ranges)) {
     for (const n of arities(name)) assert.ok(n >= lo && n <= hi, `${name} arité ${n} hors ${lo}-${hi}`);
@@ -351,7 +351,7 @@ test('qualité itération 2 : chats articulés, snapshots, pigeons, props café'
 test('qualité itération 3 : visée épaule, cône généreux, pigeons au coup réel, adaptatif, ambiance, vibration', () => {
   const app = fs.readFileSync(path.join(__dirname, '..', 'public', 'chats-du-cafe', 'app.js'), 'utf8');
   const html = fs.readFileSync(path.join(__dirname, '..', 'public', 'chats-du-cafe', 'index.html'), 'utf8');
-  assert.match(html, /qualite3/);
+  assert.match(html, /qualite4/);
   // Caméra épaule responsive + axe parallèle (réticule dégagé de mon chat).
   assert.match(app, /hHalfFov/);
   assert.match(app, /const shoulder = aiming \? THREE\.MathUtils\.clamp\(distCam \* Math\.tan\(hHalfFov\) \* 0\.78, 1\.9, 4\.4\) : 0/);
@@ -404,4 +404,51 @@ test('tir serveur : cible choisie validée, lastShot porte shooter/target/outcom
   assert.equal(room.lastShot.outcome, 'agent-eliminated');
   const view = svc.viewFor(room, guardian.id);
   assert.equal(view.lastShot.targetId, tCat.id);
+});
+
+test('qualité itération 4 : PMREM procédural fallback, LOD, slow-motion, replay, tutoriel 10 s', () => {
+  const app = fs.readFileSync(path.join(__dirname, '..', 'public', 'chats-du-cafe', 'app.js'), 'utf8');
+  const css = fs.readFileSync(path.join(__dirname, '..', 'public', 'chats-du-cafe', 'style.css'), 'utf8');
+  const html = fs.readFileSync(path.join(__dirname, '..', 'public', 'chats-du-cafe', 'index.html'), 'utf8');
+  assert.match(html, /qualite4/);
+  // Environnement maison PMREM, fallback sans casser la scène, aucun HDR externe.
+  assert.match(app, /function applyProceduralEnvironment\(\)/);
+  assert.match(app, /EquirectangularReflectionMapping/);
+  assert.match(app, /new THREE\.PMREMGenerator\(renderer\)/);
+  assert.match(app, /pmrem\.fromEquirectangular\(tex\)/);
+  assert.match(app, /catch\(e\)\{scene\.environment=null/);
+  assert.doesNotMatch(app, /\.hdr|RGBELoader|ACESFilmicToneMapping|bumpMap|ShaderMaterial/);
+  assert.doesNotMatch(css, /backdrop-filter/);
+  assert.match(app, /envMapIntensity: 0\.38/);
+  assert.match(app, /envMapIntensity:1\.05/); // poisson doré riche
+  // LOD props + détails chats lointains, resserré en qualité basse.
+  assert.match(app, /function registerLOD\(obj,maxDist\)/);
+  assert.ok((app.match(/registerLOD\(/g) || []).length >= 6);
+  assert.match(app, /detailParts/);
+  assert.match(app, /qualityLevel>=2\?38:58/);
+  assert.match(app, /lodTimer=\.25/);
+  // Slow-motion client bref, fonction pure : 0,32 au départ, retour 1.
+  const src = app.match(/function timeScaleForSlowmo\(remainingMs\)\{[^\n]*\}/)[0];
+  const timeScaleForSlowmo = eval(`(${src})`);
+  assert.equal(timeScaleForSlowmo(0), 1);
+  assert.ok(Math.abs(timeScaleForSlowmo(900) - 0.32) < 1e-9);
+  assert.ok(timeScaleForSlowmo(450) > 0.32 && timeScaleForSlowmo(450) < 1);
+  assert.match(app, /triggerSlowmo\(state\.lastShot\.outcome/);
+  assert.match(app, /accuse-ok.*accuse-ko|type==='accuse-ok'\|\|m\.type==='accuse-ko'/);
+  assert.match(app, /const dt = rawDt \* timeScaleForSlowmo/);
+  // Replay fin de manche : parcours, icônes, lecture animée.
+  assert.match(app, /function drawReplay\(highlight=-1\)/);
+  assert.match(app, /function playReplay\(\)/);
+  assert.match(app, /momentIcon\(m\.type\)/);
+  assert.match(html, /id="btn-replay-play"/);
+  // Tutoriel premier lancement : 4 étapes × 2,5 s, vu une fois, skippable.
+  const stepsSrc = app.match(/function tutorialSteps\(role\)\{[\s\S]*?\n\}/)[0];
+  const tutorialSteps = eval(`(${stepsSrc})`);
+  assert.equal(tutorialSteps('thief').length, 4);
+  assert.match(tutorialSteps('thief')[0], /Agent secret/);
+  assert.match(tutorialSteps('guardian')[0], /Chasseur/);
+  assert.match(app, /chats-tutorial-seen/);
+  assert.match(app, /\},2500\); \/\/ 4 étapes/);
+  assert.match(html, /id="tutorial"/);
+  assert.match(html, /id="btn-tutorial-skip"/);
 });

@@ -63,3 +63,8 @@ h2{margin:4px 0;color:var(--teal-dark);text-align:center}.tagline{color:var(--mu
 .moments{line-height:1.6;margin:0;padding-left:20px}.hub-footer{padding:14px}.hub-footer a{color:var(--muted);font-weight:700;text-decoration:none}
 .toast{position:fixed;left:50%;top:calc(env(safe-area-inset-top,0px) + 112px);bottom:auto;transform:translateX(-50%);background:var(--ink);color:#fff;font-weight:700;padding:12px 20px;border-radius:14px;box-shadow:var(--shadow);z-index:60;max-width:min(92vw,420px);text-align:center;pointer-events:none}
 #debug{position:fixed;left:8px;bottom:calc(env(safe-area-inset-bottom,0px) + 150px);z-index:30;background:rgba(10,16,30,.85);color:#bfe3ff;font:11px/1.45 monospace;padding:6px 9px;border-radius:8px;max-width:92vw;pointer-events:none}
+.slowmo{position:absolute;left:50%;top:22%;transform:translateX(-50%);z-index:7;background:rgba(20,32,54,.88);color:#ffdf4d;font-weight:900;font-size:22px;padding:10px 18px;border-radius:999px;pointer-events:none;box-shadow:0 8px 28px rgba(0,0,0,.35)}
+.tutorial{position:absolute;left:50%;top:calc(env(safe-area-inset-top,0px) + 104px);transform:translateX(-50%);z-index:9;width:min(92vw,430px);background:rgba(20,32,54,.92);color:#fff;border:2px solid rgba(255,223,77,.75);border-radius:18px;padding:13px 15px;box-shadow:0 10px 30px rgba(0,0,0,.35);pointer-events:none}
+.tutorial p{margin:0;font-weight:800;line-height:1.4;text-align:center}
+.tutorial-row{display:flex;justify-content:space-between;align-items:center;margin-top:9px;color:#ffdf4d;letter-spacing:3px}
+.tutorial-skip{pointer-events:auto;padding:7px 12px;font-size:14px;border-radius:999px}
