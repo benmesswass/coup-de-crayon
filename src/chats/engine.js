@@ -21,6 +21,18 @@ const FISH_SPOTS = [
   { x: 760, y: 190 }, { x: 140, y: 190 },
 ];
 const BOT_NAMES = ['Miso', 'Nori', 'Sushi', 'Mochi', 'Tofu', 'Wasabi', 'Yuzu'];
+// Obstacles visuels du toit côté client, convertis en coordonnées serveur
+// (x = 450 + 10*X, y = 600 + 10*Z) : aucun spawn sous un parasol/prop.
+const PARASOLS = [
+  { x: 110, y: 940, r: 92 }, { x: 790, y: 1000, r: 92 },
+  { x: 100, y: 260, r: 92 }, { x: 820, y: 250, r: 92 },
+];
+const ROOF_PROPS = [
+  { x: 110, y: 320, r: 72 }, { x: 810, y: 420, r: 72 },
+  { x: 70, y: 780, r: 72 }, { x: 790, y: 900, r: 72 },
+  { x: 250, y: 1040, r: 72 }, { x: 630, y: 220, r: 72 },
+  { x: 850, y: 660, r: 72 }, { x: 50, y: 540, r: 72 },
+];
 const NPC_COUNT = 20;
 const CODE_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ';
 
@@ -120,16 +132,39 @@ function createChatsService({ rng = Math.random, now = () => Date.now(), config 
     return room;
   }
 
-  function freeSpot() {
-    for (let i = 0; i < 60; i++) {
-      const p = { x: rand(70, WORLD.w - 70), y: rand(210, WORLD.h - 70) };
-      if (TABLES.every((t) => dist(p, t) > t.r + 45)) return p;
-    }
-    return { x: 450, y: 450 };
+  function spawnClearance(p) {
+    // Marge signée au-delà de la zone interdite de chaque obstacle.
+    let clearance = Math.min(p.x - 65, WORLD.w - 65 - p.x, p.y - 225, WORLD.h - 65 - p.y);
+    for (const t of TABLES) clearance = Math.min(clearance, dist(p, t) - (t.r + 52));
+    for (const o of PARASOLS) clearance = Math.min(clearance, dist(p, o) - o.r);
+    for (const o of ROOF_PROPS) clearance = Math.min(clearance, dist(p, o) - o.r);
+    for (const b of BOWLS) clearance = Math.min(clearance, dist(p, b) - 58);
+    return clearance;
   }
 
-  function makeCat(kind, playerId) {
-    const s = freeSpot();
+  function freeSpot(occupied = []) {
+    // Spawn réparti (maximin) : candidats en zones jitterées + aléatoires,
+    // on garde celui le plus loin des chats déjà posés et des obstacles.
+    // Évite les chats chevauchés et les spawns sur/sous les parasols.
+    let best = null, bestScore = -Infinity;
+    const consider = (p) => {
+      const clearance = spawnClearance(p);
+      if (clearance < 0) return;
+      const nearestCat = occupied.length ? Math.min(...occupied.map((c) => dist(p, c))) : 220;
+      const score = Math.min(nearestCat, 210) - Math.max(0, 95 - nearestCat) * 3 + Math.min(clearance, 85) * 0.4 + rng() * 9;
+      if (score > bestScore) { bestScore = score; best = p; }
+    };
+    for (const gx of [105, 245, 390, 535, 680, 805]) {
+      for (const gy of [255, 395, 535, 675, 815, 955, 1085]) {
+        consider({ x: gx + rand(-34, 34), y: gy + rand(-34, 34) });
+      }
+    }
+    for (let i = 0; i < 90; i++) consider({ x: rand(75, WORLD.w - 75), y: rand(235, WORLD.h - 75) });
+    return best || { x: 450, y: 760 };
+  }
+
+  function makeCat(kind, playerId, occupied = []) {
+    const s = freeSpot(occupied);
     return {
       id: id('c'), kind, playerId: playerId || null, x: s.x, y: s.y,
       vx: 0, vy: 0, dir: rand(0, Math.PI * 2), state: 'wander',
@@ -165,9 +200,9 @@ function createChatsService({ rng = Math.random, now = () => Date.now(), config 
     shuffled.slice(0, thiefCount).forEach((p) => { p.role = 'thief'; });
 
     room.cats = [];
-    for (let i = 0; i < NPC_COUNT; i++) room.cats.push(makeCat('npc'));
+    for (let i = 0; i < NPC_COUNT; i++) room.cats.push(makeCat('npc', null, room.cats));
     for (const p of players) {
-      const cat = makeCat(p.bot ? 'bot' : 'player', p.id);
+      const cat = makeCat(p.bot ? 'bot' : 'player', p.id, room.cats);
       p.catId = cat.id;
       room.cats.push(cat);
     }
@@ -577,4 +612,4 @@ function createChatsService({ rng = Math.random, now = () => Date.now(), config 
   };
 }
 
-module.exports = { createChatsService, ChatsError, WORLD, TABLES, BOWLS, EAT_RADIUS };
+module.exports = { createChatsService, ChatsError, WORLD, TABLES, BOWLS, EAT_RADIUS, PARASOLS, ROOF_PROPS };

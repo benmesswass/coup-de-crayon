@@ -276,7 +276,7 @@ test('écran bleu persistant : pipeline pré-qualité restauré, aucun flou CSS,
   // Lumières/ombres pré-qualité exactes.
   assert.match(app, /HemisphereLight\(0xffd9b0, 0x7a5a44, 0\.98\)/); // fin de journée
   assert.match(app, /DirectionalLight\(0xffb36b, 2\.05\)/); // soleil bas doré, sans ACES
-  assert.match(app, /shadow\.mapSize\.set\(1024, 1024\)/);
+  assert.match(app, /shadow\.mapSize\.set\(innerWidth < 700 \? 1024 : 2048/);
   assert.match(app, /flatShading: true/);
   // Textures/props/particules compatibles conservés.
   assert.match(app, /proceduralTextures\(\)/);
@@ -289,7 +289,7 @@ test('écran bleu persistant : pipeline pré-qualité restauré, aucun flou CSS,
   // Overlay debug ?debug=1 + cache-busting neuf.
   assert.match(app, /get\('debug'\) === '1'/);
   assert.match(html, /id="debug"/);
-  assert.match(html, /qualite5/);
+  assert.match(html, /qualite6/);
 });
 
 test('canvas 2D : ellipse 7 args obligatoires, audit arité des autres API', () => {
@@ -351,7 +351,7 @@ test('qualité itération 2 : chats articulés, snapshots, pigeons, props café'
 test('qualité itération 3 : visée épaule, cône généreux, pigeons au coup réel, adaptatif, ambiance, vibration', () => {
   const app = fs.readFileSync(path.join(__dirname, '..', 'public', 'chats-du-cafe', 'app.js'), 'utf8');
   const html = fs.readFileSync(path.join(__dirname, '..', 'public', 'chats-du-cafe', 'index.html'), 'utf8');
-  assert.match(html, /qualite5/);
+  assert.match(html, /qualite6/);
   // Caméra épaule responsive + axe parallèle (réticule dégagé de mon chat).
   assert.match(app, /hHalfFov/);
   assert.match(app, /const shoulder = aiming \? THREE\.MathUtils\.clamp\(distCam \* Math\.tan\(hHalfFov\) \* 0\.78, 1\.9, 4\.4\) : 0/);
@@ -410,7 +410,7 @@ test('qualité itération 4 : PMREM procédural fallback, LOD, slow-motion, repl
   const app = fs.readFileSync(path.join(__dirname, '..', 'public', 'chats-du-cafe', 'app.js'), 'utf8');
   const css = fs.readFileSync(path.join(__dirname, '..', 'public', 'chats-du-cafe', 'style.css'), 'utf8');
   const html = fs.readFileSync(path.join(__dirname, '..', 'public', 'chats-du-cafe', 'index.html'), 'utf8');
-  assert.match(html, /qualite5/);
+  assert.match(html, /qualite6/);
   // Environnement maison PMREM, fallback sans casser la scène, aucun HDR externe.
   assert.match(app, /function applyProceduralEnvironment\(\)/);
   assert.match(app, /EquirectangularReflectionMapping/);
@@ -457,7 +457,7 @@ test('qualité itération 5 : ville Rallye procédurale, météo, contact, pelag
   const app = fs.readFileSync(path.join(__dirname, '..', 'public', 'chats-du-cafe', 'app.js'), 'utf8');
   const css = fs.readFileSync(path.join(__dirname, '..', 'public', 'chats-du-cafe', 'style.css'), 'utf8');
   const html = fs.readFileSync(path.join(__dirname, '..', 'public', 'chats-du-cafe', 'index.html'), 'utf8');
-  assert.match(html, /qualite5/);
+  assert.match(html, /qualite6/);
   // Ville riche : façades variées, balcons/néons/cheminées/antennes, rues/lueurs/trafic.
   assert.match(app, /function seededRand\(seed\)/);
   assert.match(app, /function buildingTexture\(base,variant=0\)/);
@@ -501,6 +501,69 @@ test('qualité itération 5 : ville Rallye procédurale, météo, contact, pelag
   assert.equal(cameraCollisionT({x:10,y:2,z:0},{x:10,y:2,z:10},boxCol), 1);
   assert.match(app, /addCameraCollider\(-18,4\.5,-53/);
   assert.match(app, /const collisionT=cameraCollisionT\(focus,camTarget,cameraColliders\)/);
+  // Aucun suspect réintroduit.
+  assert.doesNotMatch(app, /ACESFilmicToneMapping|bumpMap|ShaderMaterial|SphereGeometry\(330\)/);
+  assert.doesNotMatch(css, /backdrop-filter/);
+});
+
+test('qualité itération 6 : spawn réparti, caméra reculée, fondu props, poussière fine, néons, contact, tir sans cible', () => {
+  const app = fs.readFileSync(path.join(__dirname, '..', 'public', 'chats-du-cafe', 'app.js'), 'utf8');
+  const css = fs.readFileSync(path.join(__dirname, '..', 'public', 'chats-du-cafe', 'style.css'), 'utf8');
+  const html = fs.readFileSync(path.join(__dirname, '..', 'public', 'chats-du-cafe', 'index.html'), 'utf8');
+  assert.match(html, /qualite6/);
+  // Spawn serveur réparti sur plusieurs graines : pas de chevauchement,
+  // jamais sur un parasol ni dans une table.
+  const { PARASOLS, TABLES } = require('../src/chats/engine');
+  for (let seed0 = 1; seed0 <= 25; seed0++) {
+    let seed = seed0 * 9973;
+    const rng = () => { seed = (seed * 1103515245 + 12345) % 2147483648; return seed / 2147483648; };
+    const svc = createChatsService({ rng });
+    const { room, player } = svc.createRoom('Test', 's');
+    svc.startGame(room.code, player.id);
+    assert.equal(room.cats.length, 24);
+    for (let i = 0; i < room.cats.length; i++) {
+      for (let j = i + 1; j < room.cats.length; j++) {
+        const d = Math.hypot(room.cats[i].x - room.cats[j].x, room.cats[i].y - room.cats[j].y);
+        assert.ok(d >= 60, `graine ${seed0} chats trop proches: ${d}`);
+      }
+      for (const o of PARASOLS) assert.ok(Math.hypot(room.cats[i].x - o.x, room.cats[i].y - o.y) >= 92, 'spawn parasol');
+      for (const t of TABLES) assert.ok(Math.hypot(room.cats[i].x - t.x, room.cats[i].y - t.y) > t.r + 45, 'spawn table');
+    }
+  }
+  // Caméra reculée + champ élargi.
+  assert.match(app, /PerspectiveCamera\(66/);
+  assert.match(app, /const distCam = aiming \? 11\.8 : 21\.5/);
+  assert.match(app, /const targetFov = aiming \? 46 : 66/);
+  // Fondu props proches : fonction pure + registre + appel frame.
+  const fadeSrc = app.match(/function nearFadeOpacity\(camDist, radius\) \{[\s\S]*?\n\}/)[0];
+  const nearFadeOpacity = eval(`(${fadeSrc})`);
+  assert.equal(nearFadeOpacity(100, 6), 1);
+  assert.equal(nearFadeOpacity(2, 6), 0.14);
+  assert.ok(nearFadeOpacity(14, 6) > 0.14 && nearFadeOpacity(14, 6) < 1);
+  assert.match(app, /function registerNearFade\(group, center, radius\)/);
+  assert.match(app, /registerNearFade\(grp,\{x,y:4\.4,z\},6\.2\)/); // parasols
+  assert.match(app, /updateNearFade\(focus\);/);
+  assert.match(app, /segmentPointDistance\(camera\.position,focus,item\.center\)/);
+  // Poussière fine avec sprite doux, plus de gros carrés flous.
+  assert.match(app, /function softDotTexture\(\)/);
+  assert.match(app, /PointsMaterial\(\{size:\.11,map:softDotTexture\(\),vertexColors:true,transparent:true,opacity:\.42/);
+  assert.doesNotMatch(app, /size:\.3,vertexColors/);
+  // Halos néon additifs prudents + flicker synchronisé.
+  assert.match(app, /function glowSprite\(color,scaleX,scaleY,opacity\)/);
+  assert.match(app, /blending:THREE\.AdditiveBlending/);
+  assert.match(app, /animated\.neonHalos\.push\(halo\)/);
+  assert.match(app, /halo\.material\.opacity=\.34\*flicker/);
+  // Ombres de contact marquées (chat + props) et soleil resserré.
+  assert.match(app, /opacity: 0\.82, depthWrite:false/);
+  assert.match(app, /rec\.blobShadow\.material\.opacity=\.82\*/);
+  assert.match(app, /function contactDisc\(x,z,rx,rz,opacity=\.36\)/);
+  assert.match(app, /sun\.shadow\.normalBias = 0\.035/);
+  // Tir sans cible : toast + vibration + secousse, jamais silencieux.
+  assert.match(app, /function shootFeedback\(msg\)/);
+  assert.match(app, /Aucun chat visé/);
+  assert.match(app, /vibrate\(\[38, 28, 38\]\)/);
+  assert.match(css, /#btn-shoot\.no-target\{animation:no-target-shake/);
+  assert.match(css, /#crosshair\.no-target/);
   // Aucun suspect réintroduit.
   assert.doesNotMatch(app, /ACESFilmicToneMapping|bumpMap|ShaderMaterial|SphereGeometry\(330\)/);
   assert.doesNotMatch(css, /backdrop-filter/);

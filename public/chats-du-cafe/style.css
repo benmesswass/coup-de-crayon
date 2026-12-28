@@ -68,3 +68,10 @@ h2{margin:4px 0;color:var(--teal-dark);text-align:center}.tagline{color:var(--mu
 .tutorial p{margin:0;font-weight:800;line-height:1.4;text-align:center}
 .tutorial-row{display:flex;justify-content:space-between;align-items:center;margin-top:9px;color:#ffdf4d;letter-spacing:3px}
 .tutorial-skip{pointer-events:auto;padding:7px 12px;font-size:14px;border-radius:999px}
+
+/* Itération 6 : feedback tir sans cible (secousse bouton + réticule rouge). */
+@keyframes no-target-shake{0%,100%{transform:translateX(0)}20%{transform:translateX(-5px)}40%{transform:translateX(5px)}60%{transform:translateX(-4px)}80%{transform:translateX(4px)}}
+#btn-shoot.no-target{animation:no-target-shake .44s ease;border-color:#e5484d!important;color:#e5484d!important}
+@keyframes no-target-pulse{0%,100%{transform:translate(-50%,-50%) scale(1)}35%{transform:translate(-50%,-50%) scale(1.45)}}
+#crosshair.no-target{animation:no-target-pulse .44s ease}
+#crosshair.no-target span{border-color:#ff4757;box-shadow:0 0 0 4px rgba(255,71,87,.4),0 0 16px rgba(255,71,87,.95)}
