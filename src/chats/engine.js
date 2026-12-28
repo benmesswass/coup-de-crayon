@@ -82,7 +82,7 @@ function createChatsService({ rng = Math.random, now = () => Date.now(), config 
     const room = {
       code: newCode(), phase: 'lobby', hostId: null, players: new Map(),
       cats: [], fish: [], stolen: 0, timeLeft: cfg.durationSec, elapsed: 0,
-      laser: null, laserAt: [25, 60], moments: [], winner: null,
+      laser: null, laserAt: [25, 60], moments: [], winner: null, social: null, socialAt: 7, socialSeq: 0, yarn: null,
       settings: { bots: true }, createdAt: now(), lastActivity: now(),
       banner: null, bannerT: 0,
     };
@@ -170,6 +170,7 @@ function createChatsService({ rng = Math.random, now = () => Date.now(), config 
       vx: 0, vy: 0, dir: rand(0, Math.PI * 2), state: 'wander',
       stateT: rand(1, 4), tx: s.x, ty: s.y, action: null, actionT: 0,
       ghost: false, revealed: null, speedSeed: rand(0.85, 1.1), jumpT: 0, fleeT: 0, fleeX: 0, fleeY: 0,
+      social: null, socialSlot: 0, lookT: 0, lookDir: 0,
     };
   }
 
@@ -209,7 +210,7 @@ function createChatsService({ rng = Math.random, now = () => Date.now(), config 
     room.cats.sort(() => rng() - 0.5);
     room.fish = FISH_SPOTS.slice(0, 5).map((s, i) => ({ id: `f${i}`, x: s.x, y: s.y, available: true, respawnT: 0 }));
     room.stolen = 0; room.timeLeft = cfg.durationSec; room.elapsed = 0;
-    room.laser = null; room.laserAt = [25, 60]; room.moments = [];
+    room.laser = null; room.laserAt = [25, 60]; room.moments = []; room.social = null; room.socialAt = 7; room.socialSeq = 0; room.yarn = null; room.lastShot = null;
     room.winner = null; room.phase = 'playing';
     room.banner = 'Agents secrets parmi les chats : vise, mais ne tire pas sur un innocent !'; room.bannerT = 4;
     room.lastActivity = now();
@@ -247,9 +248,10 @@ function createChatsService({ rng = Math.random, now = () => Date.now(), config 
     const cat = catOf(room, p);
     if (!cat) return room;
     if (action === 'miaou') {
-      cat.action = 'miaou'; cat.actionT = 1.2;
+      cat.action = 'miaou'; cat.actionT = 1.2; noiseAt(room, cat.x, cat.y, 320, cat.id);
       if (p.ghost) { // le fantôme fait tomber une tasse : les PNJ se regroupent
         for (const c of room.cats) if (c.kind === 'npc' && rng() < 0.5) { c.tx = cat.x + rand(-60, 60); c.ty = cat.y + rand(-60, 60); c.state = 'wander'; c.stateT = 3; }
+        noiseAt(room, cat.x, cat.y, 420, cat.id);
         addMoment(room, 'ghost', `${p.name} (fantôme) a fait tomber une tasse`, cat.x, cat.y);
       }
     } else if (action === 'dormir' && !p.ghost) {
@@ -312,7 +314,7 @@ function createChatsService({ rng = Math.random, now = () => Date.now(), config 
     const target = room.cats.find((c) => c.id === catId);
     if (!target || target.id === myCat.id || target.ghost) throw new ChatsError('NO_TARGET', 'Vise un chat dans le viseur.');
     if (dist(myCat, target) > 520) throw new ChatsError('TOO_FAR', 'Trop loin : rapproche-toi ou zoome.');
-    p.ammo -= 1; p.shootCd = 1.2; myCat.dir = Math.atan2(target.y - myCat.y, target.x - myCat.x);
+    p.ammo -= 1; p.shootCd = 1.2; noiseAt(room, myCat.x, myCat.y, 950, myCat.id); myCat.dir = Math.atan2(target.y - myCat.y, target.x - myCat.x);
     // Coup de feu : les chats proches fuient.
     for (const c of room.cats) {
       if (c.id !== myCat.id && dist(c, target) < 260) {
@@ -387,10 +389,65 @@ function createChatsService({ rng = Math.random, now = () => Date.now(), config 
     return d < 24;
   }
 
+  // Bruit (miaou, tir, tasse, poisson volé) : les chats proches tournent la
+  // tête vers la source. Indice d'ambiance légitime : on voit une zone,
+  // jamais une identité — PNJ, gardiens et agents réagissent pareil.
+  function noiseAt(room, x, y, radius = 340, exceptId = null) {
+    for (const c of room.cats) {
+      if (c.id === exceptId || c.ghost) continue;
+      const d = Math.hypot(c.x - x, c.y - y);
+      if (d < radius) { c.lookT = rand(0.9, 1.7); c.lookDir = Math.atan2(y - c.y, x - c.x); }
+    }
+  }
+
+  // Vie sociale PNJ : un événement à la fois, en rotation — duo toilette,
+  // sieste de groupe sur le tapis, poursuite de pelote. Les PNJ occupés
+  // ignorent leur routine, ce qui rend les agents humains plus lisibles
+  // par contraste, sans aucun marqueur d'identité.
+  const SOCIAL_TYPES = ['duo', 'sieste', 'pelote'];
+  function startSocial(room) {
+    const type = SOCIAL_TYPES[room.socialSeq++ % SOCIAL_TYPES.length];
+    const npcs = room.cats.filter((c) => c.kind === 'npc' && !c.ghost && c.fleeT <= 0);
+    if (npcs.length < 4) return;
+    const shuffled = [...npcs].sort(() => rng() - 0.5);
+    const count = type === 'duo' ? 2 : type === 'sieste' ? 4 : 3;
+    const chosen = shuffled.slice(0, count);
+    const cx = type === 'sieste' ? 530 : rand(220, 680);
+    const cy = type === 'sieste' ? 820 : rand(360, 940);
+    room.social = { type, t: type === 'sieste' ? 9 : 7, x: cx, y: cy, ids: chosen.map((c) => c.id) };
+    chosen.forEach((c, i) => { c.social = type; c.socialSlot = i; c.action = null; c.actionT = 0; });
+    if (type === 'pelote') room.yarn = { x: cx, y: cy, vx: rand(-90, 90), vy: rand(-70, 70) };
+  }
+  function endSocial(room) {
+    if (room.social) for (const c of room.cats) if (room.social.ids.includes(c.id)) { c.social = null; c.stateT = Math.min(c.stateT, rand(0.5, 2)); }
+    room.social = null; room.yarn = null; room.socialAt = room.elapsed + rand(6, 11);
+  }
+  function socialThink(room, cat, dt) {
+    const soc = room.social; if (!soc) { cat.social = null; return false; }
+    const i = cat.socialSlot;
+    if (soc.type === 'duo') {
+      const side = i === 0 ? -1 : 1;
+      const arrived = moveToward(cat, soc.x + side * 34, soc.y + (i ? 10 : -10), 120 * cat.speedSeed, dt);
+      if (arrived) { cat.vx = 0; cat.vy = 0; cat.dir = side < 0 ? 0 : Math.PI; cat.action = 'duo-toilette'; }
+      else cat.action = null;
+    } else if (soc.type === 'sieste') {
+      const a = (i / 4) * Math.PI * 2 + 0.6;
+      const arrived = moveToward(cat, soc.x + Math.cos(a) * 52, soc.y + Math.sin(a) * 52, 95 * cat.speedSeed, dt);
+      if (arrived) { cat.vx = 0; cat.vy = 0; cat.dir = a + Math.PI / 2; cat.action = 'sieste'; }
+      else cat.action = null;
+    } else if (soc.type === 'pelote' && room.yarn) {
+      const a = (i / 3) * Math.PI * 2 + room.elapsed * 0.7;
+      moveToward(cat, room.yarn.x + Math.cos(a) * 46, room.yarn.y + Math.sin(a) * 46, 245 * cat.speedSeed, dt);
+      cat.action = 'pelote';
+    }
+    return true;
+  }
+
   function npcThink(room, cat, dt) {
     if (cat.jumpT > 0) cat.jumpT -= dt;
     if (cat.fleeT > 0) { cat.fleeT -= dt; moveToward(cat, cat.fleeX, cat.fleeY, 300 * cat.speedSeed, dt); return; }
-    if (cat.actionT > 0) { cat.actionT -= dt; if (cat.actionT <= 0) cat.action = null; }
+    if (cat.actionT > 0) { cat.actionT -= dt; if (cat.actionT <= 0 && !cat.social) cat.action = null; }
+    if (cat.social && room.social && !room.laser) { socialThink(room, cat, dt); return; }
     if (room.laser) {
       moveToward(cat, room.laser.x + rand(-30, 30), room.laser.y + rand(-30, 30), 235 * cat.speedSeed, dt);
       return;
@@ -401,12 +458,17 @@ function createChatsService({ rng = Math.random, now = () => Date.now(), config 
       if (r < 0.45) { cat.state = 'wander'; const s = freeSpot(); cat.tx = s.x; cat.ty = s.y; cat.stateT = rand(3, 7); }
       else if (r < 0.62) { cat.state = 'eat'; const b = pick(BOWLS); cat.tx = b.x + rand(-40, 40); cat.ty = b.y + rand(-40, 40); cat.stateT = rand(3, 6); }
       else if (r < 0.78) { cat.state = 'sleep'; cat.action = 'dormir'; cat.actionT = rand(3, 7); cat.stateT = cat.actionT; }
-      else if (r < 0.9) { cat.state = 'groom'; cat.action = 'toilette'; cat.actionT = rand(2, 4); cat.stateT = cat.actionT; }
-      else { cat.state = 'miaou'; cat.action = 'miaou'; cat.actionT = 1.2; cat.stateT = rand(2, 4); }
+      else if (r < 0.86) { cat.state = 'groom'; cat.action = 'toilette'; cat.actionT = rand(2, 4); cat.stateT = cat.actionT; }
+      else if (r < 0.94) { // renifle un poisson : même posture que le vol, tell ambigu
+        cat.state = 'sniff'; const f = pick(room.fish.filter((x) => x.available)) || pick(FISH_SPOTS);
+        cat.tx = f.x + rand(-55, 55); cat.ty = f.y + rand(-55, 55); cat.stateT = rand(3, 5);
+      }
+      else { cat.state = 'miaou'; cat.action = 'miaou'; cat.actionT = 1.2; cat.stateT = rand(2, 4); noiseAt(room, cat.x, cat.y, 300, cat.id); }
     }
-    if (cat.state === 'wander' || cat.state === 'eat') {
+    if (cat.state === 'wander' || cat.state === 'eat' || cat.state === 'sniff') {
       const arrived = moveToward(cat, cat.tx, cat.ty, 95 * cat.speedSeed, dt);
       if (arrived && cat.state === 'eat' && !cat.action) { cat.action = 'manger'; cat.actionT = 2.5; }
+      if (arrived && cat.state === 'sniff' && !cat.action) { cat.action = 'renifle'; cat.actionT = 2.2; }
     } else { cat.vx = 0; cat.vy = 0; }
   }
 
@@ -430,6 +492,7 @@ function createChatsService({ rng = Math.random, now = () => Date.now(), config 
         // Approche indirecte : point intermédiaire aléatoire pour ne pas foncer droit.
         if (p.botThinkT <= 0) { p.botThinkT = rand(2, 5); cat.tx = fish.x + rand(-160, 160); cat.ty = fish.y + rand(-160, 160); }
         if (dist(cat, fish) > 120) moveToward(cat, cat.tx, cat.ty, speed * 0.8, dt);
+        else if (dist(cat, fish) > 78 && Math.sin(room.elapsed * 0.9 + cat.speedSeed * 9) > 0.72) { cat.vx = 0; cat.vy = 0; cat.action = 'renifle'; } // hésitation avant le vol
         else moveToward(cat, fish.x, fish.y, speed * 0.7, dt);
         return;
       }
@@ -464,7 +527,7 @@ function createChatsService({ rng = Math.random, now = () => Date.now(), config 
       room.laserAt.shift();
       room.laser = { x: rand(150, 750), y: rand(300, 1000), t: 6, tx: 0, ty: 0 };
       room.laser.tx = room.laser.x; room.laser.ty = room.laser.y;
-      room.banner = 'LASER ! Tout le monde court !'; room.bannerT = 3;
+      room.banner = 'LASER ! Tout le monde court !'; room.bannerT = 3; noiseAt(room, room.laser.x, room.laser.y, 900);
       addMoment(room, 'laser', 'Événement laser', room.laser.x, room.laser.y);
     }
     if (room.laser) {
@@ -487,6 +550,23 @@ function createChatsService({ rng = Math.random, now = () => Date.now(), config 
         }
       }
     }
+
+    // Vie sociale : rotation duo/sieste/pelote, pelote qui roule et rebondit.
+    if (!room.social && !room.laser && room.elapsed >= room.socialAt) startSocial(room);
+    if (room.social) {
+      room.social.t -= dt;
+      if (room.yarn) {
+        const yn = room.yarn;
+        yn.x += yn.vx * dt; yn.y += yn.vy * dt;
+        yn.vx *= (1 - dt * 0.35); yn.vy *= (1 - dt * 0.35);
+        if (Math.hypot(yn.vx, yn.vy) < 55) { const a = rand(0, Math.PI * 2); yn.vx += Math.cos(a) * 130; yn.vy += Math.sin(a) * 130; }
+        if (yn.x < 90 || yn.x > WORLD.w - 90) yn.vx *= -1;
+        if (yn.y < 260 || yn.y > WORLD.h - 90) yn.vy *= -1;
+        yn.x = clamp(yn.x, 80, WORLD.w - 80); yn.y = clamp(yn.y, 250, WORLD.h - 80);
+      }
+      if (room.social.t <= 0 || room.laser) endSocial(room);
+    }
+    for (const cat of room.cats) if (cat.lookT > 0) cat.lookT -= dt;
 
     for (const cat of room.cats) {
       if (cat.kind === 'npc') { npcThink(room, cat, dt); continue; }
@@ -532,15 +612,18 @@ function createChatsService({ rng = Math.random, now = () => Date.now(), config 
         const still = Math.hypot(cat.vx, cat.vy) < 40;
         if (fish && still) {
           p.stealT += dt;
+          // Tell lisible mais ambigu : posture « renifle » identique à celle
+          // des PNJ curieux près des poissons. Aucun marqueur d'identité.
+          if (p.stealT > 0.25 && !p.action) cat.action = 'renifle';
           const need = room.laser ? cfg.laserStealSec : cfg.stealSec;
           if (p.stealT >= need) {
             fish.available = false; fish.respawnT = 8; p.stealT = 0;
             room.stolen += 1;
-            room.banner = `Un poisson a disparu ! (${room.stolen}/${cfg.fishGoal})`; room.bannerT = 3;
+            room.banner = `Un poisson a disparu ! (${room.stolen}/${cfg.fishGoal})`; room.bannerT = 3; noiseAt(room, fish.x, fish.y, 380, cat.id);
             addMoment(room, 'steal', `${p.name} a volé un poisson`, fish.x, fish.y);
             checkEnd(room);
           }
-        } else p.stealT = Math.max(0, p.stealT - dt * 2);
+        } else { p.stealT = Math.max(0, p.stealT - dt * 2); if (cat.action === 'renifle' && !p.action) cat.action = null; }
       } else p.stealT = 0;
     }
     checkEnd(room);
@@ -569,7 +652,7 @@ function createChatsService({ rng = Math.random, now = () => Date.now(), config 
       cats: room.cats.map((c) => ({
         id: c.id, x: Math.round(c.x), y: Math.round(c.y), dir: c.dir,
         action: c.action, ghost: c.ghost, revealed: c.revealed, jumpT: Math.max(0, c.jumpT || 0), fleeing: (c.fleeT || 0) > 0, vx: Math.round(c.vx || 0), vy: Math.round(c.vy || 0),
-        mine: me && c.id === me.catId,
+        mine: me && c.id === me.catId, lookT: Math.max(0, c.lookT || 0), lookDir: c.lookDir || 0, social: c.social || null,
       })),
       fish: room.fish.map((f) => ({ id: f.id, x: f.x, y: f.y, available: f.available })),
       bowls: BOWLS, eatRadius: EAT_RADIUS, tables: TABLES, world: WORLD,
@@ -577,6 +660,9 @@ function createChatsService({ rng = Math.random, now = () => Date.now(), config 
       timeLeft: Math.ceil(room.timeLeft), laser: room.laser
         ? { x: Math.round(room.laser.x), y: Math.round(room.laser.y) } : null,
       banner: room.banner, winner: room.winner, lastShot: room.lastShot || null,
+      elapsed: Math.round(room.elapsed * 10) / 10, durationSec: cfg.durationSec,
+      yarn: room.yarn ? { x: Math.round(room.yarn.x), y: Math.round(room.yarn.y) } : null,
+      socialType: room.social ? room.social.type : null,
       moments: ended ? room.moments : room.moments.filter((m) => m.type !== 'steal'),
     };
   }

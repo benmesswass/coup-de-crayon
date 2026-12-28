@@ -73,6 +73,8 @@ test('faim : baisse avec le temps, gamelle recharge faim + accusation', () => {
     || [...room.players.values()].find((p) => p.role === 'guardian');
   guardian.bot = false; guardian.input = { x: 0, y: 0 };
   guardian.accuseCharges = 0;
+  // Évite qu'un gardien bot termine la manche pendant la mesure de faim.
+  for (const p of room.players.values()) if (p.bot) { p.ammo = 0; p.accuseCharges = 0; }
   for (let i = 0; i < 100; i++) svc.tickRoom(room, 0.1);
   assert.ok(guardian.hunger < 90, `hunger=${guardian.hunger}`);
   const cat = room.cats.find((c) => c.id === guardian.catId);
@@ -289,7 +291,7 @@ test('écran bleu persistant : pipeline pré-qualité restauré, aucun flou CSS,
   // Overlay debug ?debug=1 + cache-busting neuf.
   assert.match(app, /get\('debug'\) === '1'/);
   assert.match(html, /id="debug"/);
-  assert.match(html, /qualite6/);
+  assert.match(html, /qualite7/);
 });
 
 test('canvas 2D : ellipse 7 args obligatoires, audit arité des autres API', () => {
@@ -351,7 +353,7 @@ test('qualité itération 2 : chats articulés, snapshots, pigeons, props café'
 test('qualité itération 3 : visée épaule, cône généreux, pigeons au coup réel, adaptatif, ambiance, vibration', () => {
   const app = fs.readFileSync(path.join(__dirname, '..', 'public', 'chats-du-cafe', 'app.js'), 'utf8');
   const html = fs.readFileSync(path.join(__dirname, '..', 'public', 'chats-du-cafe', 'index.html'), 'utf8');
-  assert.match(html, /qualite6/);
+  assert.match(html, /qualite7/);
   // Caméra épaule responsive + axe parallèle (réticule dégagé de mon chat).
   assert.match(app, /hHalfFov/);
   assert.match(app, /const shoulder = aiming \? THREE\.MathUtils\.clamp\(distCam \* Math\.tan\(hHalfFov\) \* 0\.78, 1\.9, 4\.4\) : 0/);
@@ -410,7 +412,7 @@ test('qualité itération 4 : PMREM procédural fallback, LOD, slow-motion, repl
   const app = fs.readFileSync(path.join(__dirname, '..', 'public', 'chats-du-cafe', 'app.js'), 'utf8');
   const css = fs.readFileSync(path.join(__dirname, '..', 'public', 'chats-du-cafe', 'style.css'), 'utf8');
   const html = fs.readFileSync(path.join(__dirname, '..', 'public', 'chats-du-cafe', 'index.html'), 'utf8');
-  assert.match(html, /qualite6/);
+  assert.match(html, /qualite7/);
   // Environnement maison PMREM, fallback sans casser la scène, aucun HDR externe.
   assert.match(app, /function applyProceduralEnvironment\(\)/);
   assert.match(app, /EquirectangularReflectionMapping/);
@@ -423,7 +425,7 @@ test('qualité itération 4 : PMREM procédural fallback, LOD, slow-motion, repl
   assert.match(app, /envMapIntensity:1\.05/); // poisson doré riche
   // LOD props + détails chats lointains, resserré en qualité basse.
   assert.match(app, /function registerLOD\(obj,maxDist\)/);
-  assert.ok((app.match(/registerLOD\(/g) || []).length >= 6);
+  assert.ok((app.match(/registerLOD\(/g) || []).length >= 4) // instancing itération 7 : moins de meshes LOD individuels;
   assert.match(app, /detailParts/);
   assert.match(app, /qualityLevel>=2\?38:58/);
   assert.match(app, /lodTimer=\.25/);
@@ -457,7 +459,7 @@ test('qualité itération 5 : ville Rallye procédurale, météo, contact, pelag
   const app = fs.readFileSync(path.join(__dirname, '..', 'public', 'chats-du-cafe', 'app.js'), 'utf8');
   const css = fs.readFileSync(path.join(__dirname, '..', 'public', 'chats-du-cafe', 'style.css'), 'utf8');
   const html = fs.readFileSync(path.join(__dirname, '..', 'public', 'chats-du-cafe', 'index.html'), 'utf8');
-  assert.match(html, /qualite6/);
+  assert.match(html, /qualite7/);
   // Ville riche : façades variées, balcons/néons/cheminées/antennes, rues/lueurs/trafic.
   assert.match(app, /function seededRand\(seed\)/);
   assert.match(app, /function buildingTexture\(base,variant=0\)/);
@@ -510,7 +512,7 @@ test('qualité itération 6 : spawn réparti, caméra reculée, fondu props, pou
   const app = fs.readFileSync(path.join(__dirname, '..', 'public', 'chats-du-cafe', 'app.js'), 'utf8');
   const css = fs.readFileSync(path.join(__dirname, '..', 'public', 'chats-du-cafe', 'style.css'), 'utf8');
   const html = fs.readFileSync(path.join(__dirname, '..', 'public', 'chats-du-cafe', 'index.html'), 'utf8');
-  assert.match(html, /qualite6/);
+  assert.match(html, /qualite7/);
   // Spawn serveur réparti sur plusieurs graines : pas de chevauchement,
   // jamais sur un parasol ni dans une table.
   const { PARASOLS, TABLES } = require('../src/chats/engine');
@@ -552,7 +554,7 @@ test('qualité itération 6 : spawn réparti, caméra reculée, fondu props, pou
   assert.match(app, /function glowSprite\(color,scaleX,scaleY,opacity\)/);
   assert.match(app, /blending:THREE\.AdditiveBlending/);
   assert.match(app, /animated\.neonHalos\.push\(halo\)/);
-  assert.match(app, /halo\.material\.opacity=\.34\*flicker/);
+  assert.match(app, /halo\.material\.opacity=\.34\*flicker\*duskGlow/);
   // Ombres de contact marquées (chat + props) et soleil resserré.
   assert.match(app, /opacity: 0\.82, depthWrite:false/);
   assert.match(app, /rec\.blobShadow\.material\.opacity=\.82\*/);
@@ -564,6 +566,81 @@ test('qualité itération 6 : spawn réparti, caméra reculée, fondu props, pou
   assert.match(app, /vibrate\(\[38, 28, 38\]\)/);
   assert.match(css, /#btn-shoot\.no-target\{animation:no-target-shake/);
   assert.match(css, /#crosshair\.no-target/);
+  // Aucun suspect réintroduit.
+  assert.doesNotMatch(app, /ACESFilmicToneMapping|bumpMap|ShaderMaterial|SphereGeometry\(330\)/);
+  assert.doesNotMatch(css, /backdrop-filter/);
+});
+
+
+test('qualité itération 7 : crépuscule, vie sociale PNJ, tells ambigus, instancing, sons de ville', () => {
+  const app = fs.readFileSync(path.join(__dirname, '..', 'public', 'chats-du-cafe', 'app.js'), 'utf8');
+  const css = fs.readFileSync(path.join(__dirname, '..', 'public', 'chats-du-cafe', 'style.css'), 'utf8');
+  const html = fs.readFileSync(path.join(__dirname, '..', 'public', 'chats-du-cafe', 'index.html'), 'utf8');
+  assert.match(html, /qualite7/);
+  // Cycle lumière pur : doré -> crépuscule monotone borné.
+  const duskSrc = app.match(/function duskMix\(progress\)\{[^}]+\}/)[0];
+  const duskMix = eval(`(${duskSrc})`);
+  assert.equal(duskMix(0), 0); assert.equal(duskMix(1), 1);
+  assert.ok(duskMix(0.25) < duskMix(0.5) && duskMix(0.5) < duskMix(0.75));
+  assert.equal(duskMix(-2), 0); assert.equal(duskMix(5), 1);
+  assert.match(app, /function updateDusk\(\)/);
+  assert.match(app, /sunLight\.position\.set\(-58-d\*18,36-d\*20,30\)/);
+  assert.match(app, /animated\.bulbMats\.forEach/);
+  assert.match(app, /animated\.lampGlowMat\.opacity=0\.04\+d\*0\.17/);
+  assert.match(app, /updateDusk\(\);/);
+  // Vie sociale serveur : rotation duo/sieste/pelote, pelote exposée.
+  let seed = 1234567;
+  const rng = () => { seed = (seed * 1103515245 + 12345) % 2147483648; return seed / 2147483648; };
+  const svc = createChatsService({ rng });
+  const { room, player } = svc.createRoom('Test', 's');
+  svc.startGame(room.code, player.id);
+  const seenTypes = new Set(); const seenActions = new Set();
+  for (let i = 0; i < 900 && room.phase === 'playing'; i++) {
+    svc.tickRoom(room, 0.1);
+    if (room.social) seenTypes.add(room.social.type);
+    for (const c of room.cats) if (c.action) seenActions.add(c.action);
+    if (room.social?.type === 'pelote') assert.ok(room.yarn, 'pelote visible serveur');
+  }
+  assert.ok(seenTypes.has('duo'), `types vus: ${[...seenTypes]}`);
+  assert.ok(seenTypes.has('sieste'), `types vus: ${[...seenTypes]}`);
+  assert.ok(seenActions.has('duo-toilette') || seenActions.has('sieste'));
+  const view = svc.viewFor(room, player.id);
+  assert.ok('yarn' in view && 'elapsed' in view && 'durationSec' in view);
+  assert.ok(view.cats.every((c) => 'lookT' in c && 'lookDir' in c));
+  // Regard vers le bruit : un miaou fait tourner les têtes proches.
+  const svc2 = createChatsService({ rng: () => 0.42 });
+  const g2 = svc2.createRoom('A', 's1'); svc2.startGame(g2.room.code, g2.player.id);
+  const myCat = g2.room.cats.find((c) => c.id === g2.player.catId);
+  const near = g2.room.cats.find((c) => c.kind === 'npc');
+  near.x = myCat.x + 60; near.y = myCat.y;
+  svc2.doAction(g2.room.code, g2.player.id, 'miaou');
+  assert.ok(near.lookT > 0, 'le PNJ proche regarde vers le miaou');
+  assert.ok(Math.abs(Math.atan2(Math.sin(near.lookDir - Math.PI), Math.cos(near.lookDir - Math.PI))) < 0.01);
+  // Tell ambigu : posture renifle du voleur en vol = même action que PNJ curieux.
+  const thief = [...g2.room.players.values()].find((p) => p.role === 'thief');
+  const tCat = g2.room.cats.find((c) => c.id === thief.catId);
+  const fish = g2.room.fish[0];
+  thief.bot = false; thief.input = { x: 0, y: 0 };
+  tCat.x = fish.x + 50; tCat.y = fish.y; tCat.vx = 0; tCat.vy = 0;
+  for (let i = 0; i < 6; i++) svc2.tickRoom(g2.room, 0.1);
+  assert.equal(tCat.action, 'renifle');
+  assert.match(app, /renifle' \? 0\.82/);
+  // Instancing : familles ville/guillandes/empreintes, compteur draw debug.
+  assert.match(app, /function makeInstanced\(geo,mat,matrices/);
+  assert.match(app, /new THREE\.InstancedMesh\(geo,mat,matrices\.length\)/);
+  assert.match(app, /fam\.body\.forEach\(\(list,i\)=>makeInstanced/);
+  assert.match(app, /bulbFamilies\.forEach\(\(list,i\)=>makeInstanced/);
+  assert.match(app, /renderer\.info\.render\.calls/);
+  assert.match(app, /draw \$\{renderer\.info\.render\.calls\}/);
+  // Sons couches : ville lointaine, cloches, roucoulements, ailes.
+  assert.match(app, /function cityBell\(\)/);
+  assert.match(app, /function pigeonCoo\(\)/);
+  assert.match(app, /function wingFlutter\(x,z\)/);
+  assert.match(app, /scheduleCitySounds\(\);/);
+  assert.match(app, /cityFilter\.frequency\.value = 230/);
+  // Pelote client + regard tête.
+  assert.match(app, /yarnMesh\.visible = !!state\.yarn/);
+  assert.match(app, /rec\.lookT>0&&!moving/);
   // Aucun suspect réintroduit.
   assert.doesNotMatch(app, /ACESFilmicToneMapping|bumpMap|ShaderMaterial|SphereGeometry\(330\)/);
   assert.doesNotMatch(css, /backdrop-filter/);
