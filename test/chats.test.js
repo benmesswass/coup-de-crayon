@@ -1,6 +1,7 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const fs=require('node:fs');const path=require('node:path');
 const { createChatsService } = require('../src/chats/engine');
 
 function soloGame(config = {}) {
@@ -212,4 +213,38 @@ test('CSS visée : scope 100 % transparent, aucun fond noir, toast hors boutons'
   const html = fs.readFileSync(path.join(__dirname, '..', 'public', 'chats-du-cafe', 'index.html'), 'utf8');
   assert.match(html, /style\.css\?v=/); // cache-busting : le mobile ne garde pas l'ancien CSS noir
   assert.match(html, /app\.js\?v=/);
+});
+
+test('qualité Rallye itération 1 : textures procédurales, ciel, particules, chats détaillés, perf', () => {
+  const app = fs.readFileSync(path.join(__dirname, '..', 'public', 'chats-du-cafe', 'app.js'), 'utf8');
+  for (const marker of ['proceduralTextures','ACESFilmicToneMapping','ShaderMaterial','initParticles','CAFÉ DES CHATS','whisker','animated.fans','camShake','Math.min(devicePixelRatio']) {
+    if (marker === 'whisker') assert.match(app, /LineBasicMaterial.*ffffff/s);
+    else assert.ok(app.includes(marker), marker);
+  }
+  assert.ok(!app.includes('scene.traverse((o) => {\n    if (o.name'));
+});
+
+test('joystick caméra-relative : droite = droite écran, haut = loin de la caméra, tout yaw', () => {
+  const app = fs.readFileSync(path.join(__dirname, '..', 'public', 'chats-du-cafe', 'app.js'), 'utf8');
+  const src = app.match(/function cameraRelativeInput\(ix, iy, yaw\) \{[\s\S]*?\n\}/)[0];
+  const cameraRelativeInput = eval(`(${src})`);
+  const close = (a, b) => Math.abs(a - b) < 1e-9;
+  for (const yaw of [0, Math.PI / 2, Math.PI, -Math.PI / 2, 0.7, -2.3, 3.1]) {
+    // Vecteurs monde (X,Z) = serveur (x,y) : avant caméra et droite écran.
+    const F = { x: Math.sin(yaw), y: Math.cos(yaw) };
+    const R = { x: -Math.cos(yaw), y: Math.sin(yaw) }; // F × (0,1,0)
+    const dot = (a, b) => a.x * b.x + a.y * b.y;
+    const up = cameraRelativeInput(0, -1, yaw);    // pousser haut
+    const down = cameraRelativeInput(0, 1, yaw);   // pousser bas
+    const right = cameraRelativeInput(1, 0, yaw);  // pousser droite
+    const left = cameraRelativeInput(-1, 0, yaw);  // pousser gauche
+    assert.ok(close(dot(up, F), 1) && close(dot(up, R), 0), `haut yaw=${yaw}`);
+    assert.ok(close(dot(down, F), -1) && close(dot(down, R), 0), `bas yaw=${yaw}`);
+    assert.ok(close(dot(right, R), 1) && close(dot(right, F), 0), `droite yaw=${yaw}`);
+    assert.ok(close(dot(left, R), -1) && close(dot(left, F), 0), `gauche yaw=${yaw}`);
+    const diag = cameraRelativeInput(1, -1, yaw); // haut-droite normalisé
+    assert.ok(close(Math.hypot(diag.x, diag.y), 1) && dot(diag, F) > 0 && dot(diag, R) > 0);
+  }
+  // sendInput utilise bien ce mapping (joystick + clavier).
+  assert.match(app, /cameraRelativeInput\(ix, iy, camYaw\)/);
 });
